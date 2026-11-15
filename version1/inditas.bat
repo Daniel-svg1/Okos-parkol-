@@ -4,7 +4,6 @@ cd /d "%~dp0"
 set "parking_start_page=http://127.0.0.1:5000"
 if /i "%~1"=="preview" set "parking_start_page=http://127.0.0.1:5000/preview"
 if /i "%~1"=="admin" set "parking_start_page=http://127.0.0.1:5000/admin"
-if not exist ".env" goto missing_config
 
 if exist ".venv\Scripts\python.exe" goto check_flask
 
@@ -46,12 +45,6 @@ start "" "%parking_start_page%"
 
 pause >nul
 exit /b 0
-
-:missing_config
-echo Masold a .env.example fajlt .env neven, es toltsd ki a beallitasokat.
-echo Reszletes leiras: a projekt README.md fajljaban.
-pause
-exit /b 1
 
 :failed
 echo.

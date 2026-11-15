@@ -18,6 +18,7 @@ from admin_parking import admin, read_parking_map
 from bookings import create_booking_blueprint
 
 load_dotenv(Path(__file__).with_name(".env"))
+load_dotenv(Path(__file__).with_name(".env.example"))
 
 app = Flask(__name__)
 app.config.update(
