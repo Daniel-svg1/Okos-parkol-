@@ -187,8 +187,16 @@ function renderBooking() {
   document.querySelector('#summary-duration').textContent = mins === null ? '—' : duration(mins);
   document.querySelector('#summary-total').textContent = chosen && mins !== null
     ? money.format(chosen.hourly_rate * mins / 60) + ' RON' : '—';
-  confirm.disabled = disabled || !available;
-  confirm.firstChild.textContent = saving ? 'Saving booking… ' : 'Confirm booking ';
+  const total = chosen && mins !== null ? Math.round(chosen.hourly_rate * mins / 60 * 100) : null;
+  const balance = window.parkingWallet ? window.parkingWallet.balance : null;
+  const enough = balance !== null && total !== null && Math.round(balance * 100) >= total;
+  const walletNotice = document.querySelector('#booking-wallet-notice');
+  walletNotice.classList.toggle('is-error', balance !== null && total !== null && !enough);
+  walletNotice.textContent = balance === null ? 'Loading your balance…' : total === null ? 'Choose a space and a valid time.'
+    : enough ? 'Your balance covers this booking.'
+    : 'Not enough balance. Add ' + money.format((total - Math.round(balance * 100)) / 100) + ' more lei to pay for this space.';
+  confirm.disabled = disabled || !available || !enough;
+  confirm.firstChild.textContent = saving ? 'Paying and booking… ' : 'Pay and book ';
   const schedule = document.querySelector('#space-schedule');
   schedule.replaceChildren();
   if (chosen && chosen.intervals.length) {
@@ -228,17 +236,18 @@ function renderActive() {
   const history = document.querySelector('#user-history');
   current.replaceChildren(); reservations.replaceChildren(); history.replaceChildren();
   if (!overview) {
-    ['user-active-count', 'user-upcoming-count', 'user-ready-count'].forEach(id => { document.getElementById(id).textContent = '—'; });
+    ['user-active-count', 'user-upcoming-count', 'user-past-count'].forEach(id => { document.getElementById(id).textContent = '—'; });
     return;
   }
   const now = Date.now() + serverOffset;
-  const running = overview.bookings.filter(b => b.status === 'confirmed' && b.actual_start && !b.actual_end);
-  const waiting = overview.bookings.filter(b => b.status === 'confirmed' && !b.actual_start && Date.parse(b.end_time) > now)
+  const running = overview.bookings.filter(b => b.status === 'confirmed' && !b.actual_end
+    && Date.parse(b.start_time) <= now && Date.parse(b.end_time) > now);
+  const waiting = overview.bookings.filter(b => b.status === 'confirmed' && !b.actual_end && Date.parse(b.start_time) > now)
     .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
-  const closed = overview.bookings.filter(b => !running.includes(b) && !waiting.includes(b)).slice(0, 20);
+  const closed = overview.bookings.filter(b => !running.includes(b) && !waiting.includes(b));
   document.querySelector('#user-active-count').textContent = running.length;
-  document.querySelector('#user-upcoming-count').textContent = waiting.filter(b => Date.parse(b.start_time) > now).length;
-  document.querySelector('#user-ready-count').textContent = waiting.filter(b => Date.parse(b.start_time) <= now).length;
+  document.querySelector('#user-upcoming-count').textContent = waiting.length;
+  document.querySelector('#user-past-count').textContent = closed.length;
   for (const booking of running) {
     const card = node('article', 'card live-parking-card');
     card.dataset.bookingId = booking.id;
@@ -249,42 +258,37 @@ function renderActive() {
     const time = node('div', 'live-timer');
     time.append(node('span', 'timer-caption', 'Time remaining'), timer(booking.end_time, 'remaining', 'session-countdown'));
     const details = node('div', 'live-details');
-    const elapsed = node('p', ''); elapsed.append(node('span', '', 'Elapsed'), timer(booking.actual_start, 'elapsed'));
+    const elapsed = node('p', ''); elapsed.append(node('span', '', 'Elapsed'), timer(booking.start_time, 'elapsed'));
     const until = node('p', ''); until.append(node('span', '', 'Reserved time'), node('strong', '', intervalLabel(booking)));
     const rate = node('p', ''); rate.append(node('span', '', 'Hourly rate'), node('strong', '', money.format(booking.hourly_rate) + ' RON / hour'));
     details.append(elapsed, until, rate);
     card.append(header, time, details, actionButton('Finish parking', 'finish', booking, true));
     current.append(card);
   }
-  if (!running.length) current.append(emptyCard('No active parking', 'When you arrive, start a reservation below to begin your parking session.'));
+  if (!running.length) current.append(emptyCard('No active parking', 'Bookings become active automatically at their start time.'));
   for (const booking of waiting) {
-    const ready = Date.parse(booking.start_time) <= now;
     const card = node('article', 'card reservation-ticket');
     card.dataset.bookingId = booking.id;
     if (new URLSearchParams(location.search).get('booking') === booking.id) card.classList.add('is-highlighted');
     const info = node('div', 'ticket-info');
-    info.append(node('span', 'status-badge ' + (ready ? 'available' : 'reserved'), ready ? 'Ready to start' : 'Reserved'),
+    info.append(node('span', 'status-badge reserved', 'Reserved'),
       node('h3', '', 'Space ' + booking.label), node('p', '', dayLabel(booking.start_time) + ' · ' + intervalLabel(booking)));
     const estimate = node('div', 'ticket-estimate');
-    estimate.append(node('span', '', 'Estimated total'), node('strong', '', money.format(booking.estimated_total) + ' RON'));
+    estimate.append(node('span', '', 'Booking price'), node('strong', '', money.format(booking.estimated_total) + ' RON'));
     const actions = node('div', 'ticket-actions');
-    if (!ready) {
-      const begins = node('p', 'ticket-begins', 'Starts in ');
-      begins.append(timer(booking.start_time, 'starts'));
-      actions.append(begins);
-    }
-    actions.append(actionButton('Start parking', 'start', booking, true, !ready || running.length > 0),
-      actionButton('Cancel booking', 'cancel', booking));
+    const begins = node('p', 'ticket-begins', 'Starts automatically in ');
+    begins.append(timer(booking.start_time, 'starts'));
+    actions.append(begins, actionButton('Cancel booking', 'cancel', booking));
     card.append(info, estimate, actions);
     reservations.append(card);
   }
   if (!waiting.length) reservations.append(emptyCard('No upcoming reservations', 'Choose a space on the Booking page to make a new reservation.'));
-  for (const booking of closed) {
+  for (const booking of closed.slice(0, 20)) {
     const row = node('div', 'history-row');
     const info = node('div', '');
     info.append(node('strong', '', 'Space ' + booking.label), node('span', '', dayLabel(booking.start_time) + ' · ' + intervalLabel(booking)));
-    const status = booking.status === 'confirmed' ? 'Expired' : booking.status === 'completed' ? 'Completed' : 'Cancelled';
-    row.append(info, node('span', 'small-badge ' + (status === 'Completed' ? 'available' : ''), status));
+    const status = booking.status === 'confirmed' ? 'Ended' : booking.status === 'completed' ? 'Completed' : 'Cancelled';
+    row.append(info, node('span', 'small-badge ' + (status === 'Completed' || status === 'Ended' ? 'available' : ''), status));
     history.append(row);
   }
   if (!closed.length) history.append(node('p', 'history-empty', 'Your completed and cancelled bookings will appear here.'));
@@ -336,13 +340,14 @@ async function createBooking(event) {
   const range = timeRange();
   const id = Number(document.querySelector('#booking-space').value);
   if (!spaceAvailable(overview.spaces.find(space => space.id === id), range)) return;
-  saving = true; updatePage(); notify('Saving your booking…');
+  saving = true; updatePage(); notify('Paying and saving your booking…');
   try {
     const result = await post('/api/bookings', { space_id: id, date: overview.schedule_date,
       start_time: range.start, end_time: range.end });
     location.href = '/active-parking?booking=' + encodeURIComponent(result.booking_id);
   } catch (error) {
     await loadOverview();
+    if (window.parkingWallet) await window.parkingWallet.refresh();
     notify(error.userMessage || 'Connection interrupted. Check Active parking before trying again.', true, error.signIn);
     saving = false; updatePage();
   }
@@ -354,6 +359,7 @@ async function changeBooking(booking, action) {
   try {
     await post('/api/bookings/' + encodeURIComponent(booking.id) + '/' + action, {});
     const success = await loadOverview();
+    if (window.parkingWallet) await window.parkingWallet.refresh();
     if (success) notify(action === 'start' ? 'Parking started.' : action === 'finish' ? 'Parking finished. Your space is now available.' : 'Booking cancelled.');
   } catch (error) {
     await loadOverview();
@@ -362,6 +368,7 @@ async function changeBooking(booking, action) {
 }
 
 refresh.addEventListener('click', () => loadOverview());
+window.addEventListener('wallet-updated', () => { if (userPage === 'booking') renderBooking(); });
 if (userPage === 'booking') {
   document.querySelector('#booking-form').addEventListener('submit', createBooking);
   ['booking-space', 'booking-start', 'booking-end', 'booking-midnight'].forEach(id => {
@@ -375,7 +382,10 @@ setInterval(() => {
   if (!overview) return;
   if (userPage === 'active') {
     updateTimers();
-    if (Date.now() + serverOffset >= nextBoundary && !saving && !loading) loadOverview(true);
+    if (Date.now() + serverOffset >= nextBoundary && !saving && !loading) {
+      renderActive();
+      loadOverview(true);
+    }
   } else if (clock().time !== lastMinute) {
     lastMinute = clock().time;
     if (clock().date !== overview.schedule_date && !saving && !loading) loadOverview();

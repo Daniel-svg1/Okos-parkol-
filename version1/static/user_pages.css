@@ -51,6 +51,7 @@
 .ticket-estimate > span { display: block; margin-bottom: 10px; color: var(--muted); font-size: 11px; }
 .ticket-estimate strong { color: var(--blue); font-size: 23px; }
 .ticket-actions { display: grid; gap: 8px; }
+.ticket-actions > .secondary-user-button { grid-column: 1 / -1; }
 .ticket-actions .primary-button { min-height: 40px; padding: 10px 20px; font-size: 12px; }
 .secondary-user-button { min-height: 35px; padding: 8px 14px; border: 1px solid #e5d9dd; border-radius: 8px; background: #fff; color: #a44f60; font: inherit; font-size: 11px; cursor: pointer; }
 .secondary-user-button:disabled, .user-action:disabled { opacity: .5; cursor: default; }

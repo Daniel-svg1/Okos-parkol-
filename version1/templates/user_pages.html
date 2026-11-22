@@ -22,13 +22,16 @@
     <h2 class="overline" id="booking-summary-title">Booking summary</h2>
     <div class="booking-space-summary"><span class="space-number" id="booking-label">—</span><div><span class="status-badge" id="booking-availability"><i></i><span>Choose a space</span></span><p>Selected parking space</p></div></div>
     <div class="booking-summary-lines"><p><span>Date</span><strong id="summary-date">—</strong></p><p><span>Time</span><strong id="summary-time">—</strong></p><p><span>Hourly rate</span><strong id="summary-rate">—</strong></p><p><span>Duration</span><strong id="summary-duration">—</strong></p></div>
-    <div class="booking-total"><span>Estimated total</span><strong id="summary-total">—</strong></div>
-    <button class="primary-button" form="booking-form" id="confirm-booking" type="submit" disabled>Confirm booking {{ icon('arrow') }}</button>
-    <p class="muted-note">Your reservation will appear in Active parking.</p>
+    <div class="booking-total"><span>Total price</span><strong id="summary-total">—</strong></div>
+    <div class="booking-wallet-line"><span>Your balance</span><strong><span data-wallet-balance>—</span> lei</strong></div>
+    <p class="booking-wallet-notice" id="booking-wallet-notice" role="status">Loading your balance…</p>
+    <button class="booking-add-money" type="button" data-wallet-open>Add money</button>
+    <button class="primary-button" form="booking-form" id="confirm-booking" type="submit" disabled>Pay and book {{ icon('arrow') }}</button>
+    <p class="muted-note">The price is deducted when you book. Parking starts automatically. Cancel before the start time for a refund.</p>
   </aside>
 </div>
 {% else %}
-<div class="stats user-stats"><div class="stat-card"><span class="stat-icon available">{{ icon('car') }}</span><div><span>Active parking</span><strong id="user-active-count">—</strong></div></div><div class="stat-card"><span class="stat-icon reserved">{{ icon('calendar') }}</span><div><span>Upcoming bookings</span><strong id="user-upcoming-count">—</strong></div></div><div class="stat-card"><span class="stat-icon available">{{ icon('clock') }}</span><div><span>Ready to start</span><strong id="user-ready-count">—</strong></div></div></div>
+<div class="stats user-stats"><div class="stat-card"><span class="stat-icon available">{{ icon('car') }}</span><div><span>Active parking</span><strong id="user-active-count">—</strong></div></div><div class="stat-card"><span class="stat-icon reserved">{{ icon('calendar') }}</span><div><span>Upcoming bookings</span><strong id="user-upcoming-count">—</strong></div></div><div class="stat-card"><span class="stat-icon available">{{ icon('clock') }}</span><div><span>Past bookings</span><strong id="user-past-count">—</strong></div></div></div>
 <section aria-labelledby="current-parking-title"><h2 class="user-section-title" id="current-parking-title">Active parking</h2><div id="current-parking" class="current-parking-grid" aria-live="polite"></div></section>
 <section aria-labelledby="upcoming-title"><h2 class="user-section-title" id="upcoming-title">Your reservations</h2><div id="user-reservations" class="user-reservations" aria-live="polite"></div></section>
 <section aria-labelledby="history-title"><h2 class="user-section-title" id="history-title">Recent activity</h2><div id="user-history" class="card user-history"></div></section>

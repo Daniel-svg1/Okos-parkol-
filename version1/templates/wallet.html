@@ -1,0 +1,12 @@
+<dialog class="wallet-dialog" id="wallet-dialog" aria-labelledby="wallet-title">
+  <button class="icon-button wallet-close" type="button" aria-label="Close wallet">{{ icon('close') }}</button>
+  <h2 id="wallet-title">Your balance</h2>
+  <p class="wallet-total"><span data-wallet-balance>—</span> <span>lei</span></p>
+  <p class="wallet-description">Add money to use later.</p>
+  <form id="wallet-topup-form">
+    <label for="wallet-add-amount">Amount to add (lei)</label>
+    <div class="wallet-input-row"><input id="wallet-add-amount" name="amount" type="text" inputmode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" maxlength="12" placeholder="......." autocomplete="off" required><span>lei</span></div>
+    <button id="wallet-add-button" type="submit">Add money</button>
+  </form>
+  <p class="wallet-message" id="wallet-message" role="status" hidden></p>
+</dialog>

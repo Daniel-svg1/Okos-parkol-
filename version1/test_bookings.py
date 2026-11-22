@@ -68,6 +68,8 @@ class BookingTests(unittest.TestCase):
         self.assertIn(b'href="/active-parking"', booking.data)
         self.assertNotIn(b'data-placeholder="Booking"', booking.data)
         self.assertNotIn(b'filename="parking.js"', active.data)
+        self.assertNotIn(b'Ready to start', active.data)
+        self.assertIn(b'id="user-past-count"', active.data)
 
     def test_overview_normalizes_data_and_omits_ownership_fields(self):
         self.login()
@@ -119,6 +121,15 @@ class BookingTests(unittest.TestCase):
         self.assertEqual(self.post("/api/bookings/" + self.identifier + "/delete").status_code, 400)
         self.assertEqual(self.post("/api/bookings/not-a-uuid/start").status_code, 404)
         self.client.rpc.assert_not_called()
+
+    def test_started_booking_cancellation_has_a_clear_message_and_no_success(self):
+        self.login()
+        self.client.rpc.return_value.execute.side_effect = APIError({"code": "PT409", "message": "private details"})
+        response = self.post("/api/bookings/" + self.identifier + "/cancel")
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("Only future bookings can be cancelled", response.json["error"])
+        self.assertNotIn("ok", response.json)
+        self.assertNotIn(b"private details", response.data)
 
     def test_other_users_booking_errors_are_generic(self):
         self.login()

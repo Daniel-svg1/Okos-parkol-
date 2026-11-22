@@ -1,5 +1,6 @@
 import math
 import re
+from decimal import Decimal, InvalidOperation
 from datetime import date, datetime
 from uuid import UUID
 
@@ -18,6 +19,36 @@ def timestamp(value):
     if parsed.tzinfo is None:
         raise ValueError("Missing timezone")
     return parsed
+
+
+def money_value(value):
+    if isinstance(value, bool):
+        raise ValueError("Invalid amount")
+    amount = Decimal(str(value))
+    if not amount.is_finite() or amount < 0 or amount > Decimal("999999999999.99"):
+        raise ValueError("Invalid amount")
+    if amount != amount.quantize(Decimal("0.01")):
+        raise ValueError("Invalid amount")
+    return format(amount, ".2f")
+
+
+def wallet_overview(data):
+    balance = money_value(data["balance"])
+    transactions = []
+    for row in data["transactions"]:
+        identifier = str(UUID(row["id"]))
+        if row["kind"] not in {"top_up", "booking"} or row["status"] not in {"paid", "refunded"}:
+            raise ValueError("Invalid transaction")
+        timestamp(row["paid_at"])
+        if row.get("refunded_at") is not None:
+            timestamp(row["refunded_at"])
+        label = row.get("label")
+        if label is not None and (not isinstance(label, str) or len(label) > 10):
+            raise ValueError("Invalid space")
+        transactions.append({"id": identifier, "kind": row["kind"], "status": row["status"],
+                             "amount": money_value(row["amount"]), "paid_at": row["paid_at"],
+                             "refunded_at": row.get("refunded_at"), "label": label})
+    return {"balance": balance, "transactions": transactions}
 
 
 def booking_overview(data):
@@ -75,6 +106,9 @@ def create_booking_blueprint(client_factory, verify_user):
             session.clear()
             return jsonify(error="Please sign in again to manage your bookings.", code="auth_required"), 401
         if isinstance(error, APIError):
+            if error.code == "PT402":
+                return jsonify(error="Not enough balance. Add money to pay for this parking space.",
+                               code="insufficient_balance"), 402
             if error.code == "PT400":
                 return jsonify(error="Choose a start and end time between now and midnight today."), 400
             if error.code == "PT401":
@@ -116,6 +150,40 @@ def create_booking_blueprint(client_factory, verify_user):
         except (AuthError, APIError, httpx.HTTPError, RuntimeError, ValueError, TypeError, KeyError) as error:
             return error_response(error)
 
+    @pages.get("/api/wallet")
+    def wallet():
+        try:
+            data = authenticated_client().rpc("smart_parking_wallet_overview", {}).execute().data
+            return jsonify(**wallet_overview(data))
+        except (AuthError, APIError, httpx.HTTPError, RuntimeError, ValueError, TypeError, KeyError, InvalidOperation) as error:
+            return error_response(error)
+
+    @pages.post("/api/wallet/top-up")
+    def top_up():
+        try:
+            client = authenticated_client()
+        except (AuthError, httpx.HTTPError, RuntimeError) as error:
+            return error_response(error)
+        try:
+            raw = request.form["amount"].strip().replace(",", ".")
+            if not re.fullmatch(r"(?:0|[1-9]\d{0,6})(?:\.\d{1,2})?", raw):
+                raise ValueError("Invalid amount")
+            amount = Decimal(raw)
+            if not Decimal("0.01") <= amount <= Decimal("1000000"):
+                raise ValueError("Invalid amount")
+            identifier = str(UUID(request.form["request_id"]))
+        except (KeyError, ValueError, TypeError, InvalidOperation):
+            return jsonify(error="Enter an amount from 0.01 to 1,000,000 lei, with up to two decimal places."), 400
+        try:
+            result = client.rpc("smart_parking_wallet_top_up", {
+                "p_amount": format(amount, ".2f"), "p_request_id": identifier,
+            }).execute().data
+            return jsonify(ok=True, balance=money_value(result["balance"]))
+        except (AuthError, APIError, httpx.HTTPError, RuntimeError, ValueError, TypeError, KeyError, InvalidOperation) as error:
+            if isinstance(error, APIError) and error.code == "PT400":
+                return jsonify(error="This money addition could not be processed. Refresh your balance and try again."), 400
+            return error_response(error)
+
     @pages.post("/api/bookings")
     def reserve():
         try:
@@ -153,6 +221,8 @@ def create_booking_blueprint(client_factory, verify_user):
             }).execute()
             return jsonify(ok=True)
         except (AuthError, APIError, httpx.HTTPError, RuntimeError) as error:
+            if action == "cancel" and isinstance(error, APIError) and error.code == "PT409":
+                return jsonify(error="Only future bookings can be cancelled. This booking has already started or is no longer open."), 409
             return error_response(error)
 
     return pages
