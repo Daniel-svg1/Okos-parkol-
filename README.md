@@ -10,7 +10,7 @@ A térképen láthatók az aznapi idősávok. Foglaláskor a díj a felhasznál�
 - A `parking_time.js` egy helyre gyűjti az időszámítást. A foglalási űrlap, az összesítő és az idősávlista külön függvényt kapott.
 - A `parking_data.py` közös kóddal ellenőrzi a térképadatokat. A belépésnél külön függvény ellenőrzi az űrlap mezőit.
 
-## Indítás Windowson
+## Indítás 
 
 A `version1/inditas.bat` elindítja a szervert és megnyitja a weboldalt a helyi 5000-es porton. Első indításkor telepített Python 3.11 vagy újabb és internetkapcsolat szükséges. A belépési oldalon külön link nyitja meg a térképelőnézetet.
 
