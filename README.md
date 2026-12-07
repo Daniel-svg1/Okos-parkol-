@@ -14,4 +14,5 @@ A térképen láthatók az aznapi idősávok. Foglaláskor a díj a felhasznál�
 
 A `version1/inditas.bat` elindítja a szervert és megnyitja a weboldalt a helyi 5000-es porton. Első indításkor telepített Python 3.11 vagy újabb és internetkapcsolat szükséges. A belépési oldalon külön link nyitja meg a térképelőnézetet.
 
-A belépős mód a meglévő Supabase-projekthez kapcsolódik, és az e-mailes megerősítés a beállított visszatérési címet használja. Az admin módhoz a saját helyi `.env` fájlban kell megadni a szerveroldali beállításokat.
+
+
