@@ -11,7 +11,7 @@ from flask import Blueprint, current_app, jsonify, redirect, render_template, re
 from postgrest.exceptions import APIError
 from supabase import ClientOptions, create_client
 
-from parking_data import normalize_spaces
+from parking_data import normalize_parking_map, timestamp
 
 
 admin = Blueprint("admin", __name__)
@@ -19,6 +19,7 @@ failed_attempts = defaultdict(deque)
 attempt_lock = Lock()
 
 
+# Az adminművelethez szükséges kulcs a szerveren marad.
 def admin_client():
     settings = current_app.config
     if not all(settings.get(name) for name in ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "PARKING_ADMIN_SECRET")):
@@ -27,44 +28,20 @@ def admin_client():
                          options=ClientOptions(auto_refresh_token=False, persist_session=False))
 
 
+# Ellenőrizzük, hogy érvényes-e még az adminbelépés.
 def admin_signed_in():
     expiry = session.get("admin_expires_at")
     return isinstance(expiry, (int, float)) and expiry > time.time()
 
 
-def read_parking_map(client, admin_secret=None):
-    name = "smart_parking_admin_map" if admin_secret else "smart_parking_map"
-    params = {"p_server_key": admin_secret} if admin_secret else {}
-    rows = client.rpc(name, params).execute().data
-    return normalize_parking_map(rows)
-
-
-def normalize_parking_map(rows):
-    spaces = normalize_spaces(rows)
-    reservations = {row["id"]: row for row in rows}
-    for space in spaces:
-        row = reservations[space["id"]]
-        reserved = row.get("reserved", False)
-        ends_at = row.get("reserved_until")
-        if type(reserved) is not bool:
-            raise ValueError("Invalid reservation state")
-        if reserved:
-            if not isinstance(ends_at, str):
-                raise ValueError("Invalid reservation time")
-            parsed = datetime.fromisoformat(ends_at.replace("Z", "+00:00"))
-            if parsed.tzinfo is None:
-                raise ValueError("Missing reservation timezone")
-        space.update(reserved=reserved, reserved_until=ends_at if reserved else None)
-    return spaces
-
-
 def read_admin_schedule(client):
+    # Lekéri a mai foglalásokat és hozzárendeli őket a parkolóhelyekhez.
     data = client.rpc("smart_parking_admin_schedule", {
         "p_server_key": current_app.config["PARKING_ADMIN_SECRET"],
     }).execute().data
     spaces = normalize_parking_map(data["spaces"])
     date.fromisoformat(data["schedule_date"])
-    datetime.fromisoformat(data["server_time"].replace("Z", "+00:00"))
+    timestamp(data["server_time"])
     if data["timezone"] != "Europe/Bucharest" or not isinstance(data["reservations"], list):
         raise ValueError("Invalid reservation schedule")
     by_id = {space["id"]: space for space in spaces}
@@ -72,9 +49,9 @@ def read_admin_schedule(client):
         space["reservations"] = []
     for booking in data["reservations"]:
         UUID(booking["id"])
-        start = datetime.fromisoformat(booking["start_time"].replace("Z", "+00:00"))
-        end = datetime.fromisoformat(booking["end_time"].replace("Z", "+00:00"))
-        if not start.tzinfo or not end.tzinfo or end <= start:
+        start = timestamp(booking["start_time"])
+        end = timestamp(booking["end_time"])
+        if end <= start:
             raise ValueError("Invalid reservation time")
         by_id[booking["parking_space_id"]]["reservations"].append({
             "id": booking["id"], "start_time": booking["start_time"], "end_time": booking["end_time"],
@@ -83,6 +60,7 @@ def read_admin_schedule(client):
             "server_time": data["server_time"], "timezone": data["timezone"]}
 
 
+# Az admin a művelethez tartozó rövid hibaüzenetet kapja.
 def admin_error(error):
     if isinstance(error, APIError):
         if error.code == "PT400":
@@ -98,6 +76,7 @@ def admin_error(error):
     return jsonify(error="The database could not be reached. Refresh to check the latest state.", code="unavailable"), 503
 
 
+# Az adminbelépés pár túl gyors próbálkozás után várakoztat.
 @admin.route("/admin", methods=["GET", "POST"])
 def dashboard():
     if request.method == "POST":
@@ -130,6 +109,7 @@ def sign_out():
     return redirect(url_for("admin.dashboard"))
 
 
+# Az admin térképe a mai idősávokat is lekéri.
 @admin.get("/api/admin/parking-spaces")
 def spaces_api():
     if not admin_signed_in():
@@ -142,6 +122,7 @@ def spaces_api():
         return admin_error(error)
 
 
+# Ellenőrzés után továbbítjuk a kiválasztott adminműveletet.
 @admin.post("/api/admin/parking-spaces/<int:space_id>")
 def update_space(space_id):
     if not admin_signed_in():

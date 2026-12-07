@@ -1,3 +1,4 @@
+// A pénztárca a szerveren tárolt bemutatóegyenleget mutatja.
 (() => {
   const dialog = document.querySelector('#wallet-dialog');
   const form = document.querySelector('#wallet-topup-form');
@@ -15,6 +16,7 @@
     message.classList.toggle('is-error', error);
   }
 
+  // A főoldal és a foglalás is értesül az új egyenlegről.
   function update(data) {
     const balance = Number(data.balance);
     if (!Number.isFinite(balance) || balance < 0) throw new Error('Invalid balance');
@@ -38,6 +40,7 @@
     } finally { clearTimeout(timeout); }
   }
 
+  // Ha már fut egy lekérés, ugyanazt várjuk meg.
   async function refresh() {
     if (loadPromise) return loadPromise;
     if (adding) return false;
@@ -78,6 +81,7 @@
       notify('Enter an amount from 0.01 to 1,000,000 lei, with up to two decimal places.', true);
       return;
     }
+    // Azonos kérésazonosítóval egy megszakadt feltöltés nem duplázódik meg.
     requestId = requestId || crypto.randomUUID();
     adding = true;
     addButton.disabled = true;

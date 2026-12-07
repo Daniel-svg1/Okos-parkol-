@@ -1,3 +1,4 @@
+-- A felhasználó napi foglalásainak és parkolásának kezelése.
 begin;
 
 create index if not exists bookings_user_schedule on public.bookings (user_id, start_time);

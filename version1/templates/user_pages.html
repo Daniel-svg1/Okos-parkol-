@@ -1,3 +1,4 @@
+{# Ugyanaz a sablon adja a foglalási űrlapot és az aktív parkolás oldalt. #}
 {% extends "inside.html" %}
 {% block page_content %}
 <div class="page-heading user-heading"><div><h1>{{ 'Plan your parking.' if user_page == 'booking' else 'Your parking.' }}</h1><p>{{ 'Choose a space and a time for today.' if user_page == 'booking' else 'Manage your reservations and keep track of your parking.' }}</p></div><div class="user-heading-actions"><button class="refresh-button" id="user-refresh" type="button">{{ icon('refresh') }} Refresh</button>{% if user_page == 'active' %}<a class="new-booking-link" href="{{ url_for('bookings.booking_page') }}">New booking {{ icon('arrow') }}</a>{% endif %}</div></div>

@@ -1,3 +1,4 @@
+-- A foglalás a kezdési időponttól automatikusan aktív.
 begin;
 
 create or replace function smart_parking_private.user_action(

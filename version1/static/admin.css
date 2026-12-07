@@ -1,3 +1,4 @@
+/* Az admin gombjai, időmezői és az autók húzása. */
 .admin-drag-tools { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px; }
 .car-source, .car-exit { display: flex; align-items: center; gap: 13px; min-height: 83px; padding: 16px 19px; border: 1px solid #dce5ef; border-radius: 13px; background: #fff; }
 .car-source { cursor: grab; }
@@ -30,7 +31,7 @@
 .reservation-times input[type="time"], .midnight-value { display: block; width: 100%; min-height: 43px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: #f7f9fd; color: #24334a; font: inherit; font-size: 13px; }
 .reservation-times .midnight-option { display: flex; align-items: center; gap: 8px; grid-column: 1 / -1; margin: 0; color: #24334a; cursor: pointer; }
 .midnight-option input { width: 16px; height: 16px; accent-color: var(--blue); }
-.reservation-date, .reservation-hint { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
+.reservation-date { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
 .reservation-list { display: grid; gap: 8px; }
 .reservation-list-title { margin: 6px 0 0; color: var(--muted); font-size: 11px; }
 .reservation-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid #f0e4be; border-radius: 9px; background: #fffbef; }

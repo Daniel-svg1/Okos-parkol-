@@ -1,3 +1,4 @@
+{# Közös keret a parkolótérképhez, a foglaláshoz és az adminoldalhoz. #}
 {% macro icon(name) -%}
 <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
   {% if name == 'map' %}<path d="m3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16"/>
@@ -23,6 +24,7 @@
     <meta name="description" content="Smart Parking map preview.">
     <link rel="icon" href="data:,">
     <link rel="stylesheet" href="{{ url_for('static', filename='parking.css') }}">
+    <script src="{{ url_for('static', filename='parking_time.js') }}" defer></script>
     {% if not preview_mode and not admin_mode %}
     <link rel="stylesheet" href="{{ url_for('static', filename='wallet.css') }}">
     <script src="{{ url_for('static', filename='wallet.js') }}" defer></script>
@@ -38,7 +40,7 @@
     <script src="{{ url_for('static', filename='admin.js') }}" defer></script>
     {% endif %}
   </head>
-  <body data-csrf="{{ csrf_token }}" {% if not preview_mode and not admin_mode %}class="wallet-enabled"{% endif %} {% if user_page %}data-user-page="{{ user_page }}" data-selected-space="{{ selected_space or '' }}"{% else %}data-parking-url="{{ '/api/admin/parking-spaces' if admin_mode else '/api/preview/parking-spaces' if preview_mode else '/api/parking-spaces' }}" {% if admin_mode %}data-admin="true"{% endif %}{% endif %}>
+  <body data-csrf="{{ csrf_token }}" {% if not preview_mode and not admin_mode %}class="wallet-enabled"{% endif %} {% if user_page %}data-user-page="{{ user_page }}" data-selected-space="{{ selected_space or '' }}"{% else %}data-parking-url="{{ '/api/admin/parking-spaces' if admin_mode else '/api/preview/parking-spaces' if preview_mode else url_for('bookings.overview', view='map') }}" {% if admin_mode %}data-admin="true"{% elif not preview_mode %}data-parking-schedule{% endif %}{% endif %}>
     <a class="skip-link" href="#main-content">Skip to content</a>
     <div class="app-layout">
       <aside class="sidebar" aria-label="Main navigation">
@@ -77,13 +79,12 @@
         <main id="main-content" tabindex="-1">
           {% block page_content %}
           <section id="map-page" aria-labelledby="map-title">
-            <div class="page-heading"><div><h1 id="map-title">{{ 'Manage your parking.' if admin_mode else 'Find your space.' }}</h1><p>{{ 'Drag cars onto the map, move them between spaces, or remove them.' if admin_mode else 'Choose an available space and plan ahead.' }}</p></div><span class="page-caption">{{ 'Admin controls' if admin_mode else 'Parking overview' }}</span></div>
+            <div class="page-heading"><div><h1 id="map-title">{{ 'Manage your parking.' if admin_mode else 'Find your space.' }}</h1>{% if not admin_mode %}<p>Choose an available space and plan ahead.</p>{% endif %}</div><span class="page-caption">{{ 'Admin controls' if admin_mode else 'Parking overview' }}</span></div>
             <div class="dashboard-grid">
               <div class="map-column">
                 <div class="stats" aria-label="Parking availability">
                   <div class="stat-card"><span class="stat-icon available">{{ icon('check') }}</span><div><span>Available spaces</span><strong id="available-count">—</strong></div></div>
                   <div class="stat-card"><span class="stat-icon occupied">{{ icon('car') }}</span><div><span>Occupied spaces</span><strong id="occupied-count">—</strong></div></div>
-                  <div class="stat-card"><span class="stat-icon reserved">{{ icon('calendar') }}</span><div><span>Reserved spaces</span><strong id="reserved-count">—</strong></div></div>
                 </div>
 
                 {% if admin_mode %}
@@ -97,7 +98,7 @@
                   <div class="card-heading"><h2 id="parking-map-title">Parking map</h2><div class="map-actions"><span class="small-badge" id="space-count">— spaces</span><button class="refresh-button" type="button" id="refresh-data">{{ icon('refresh') }} Refresh</button></div></div>
                   <p class="data-message" id="parking-message" role="status"><span id="parking-message-text">Loading parking spaces…</span><a href="{{ url_for('admin.dashboard') if admin_mode else url_for('index') }}" id="parking-sign-in" hidden>{{ 'Enter admin code' if admin_mode else 'Sign in' }}</a></p>
                   <div class="parking-lot" id="parking-lot" role="group" aria-label="Parking spaces. Select a space to see its details." aria-busy="true"></div>
-                  <div class="map-footer"><div class="legend"><span class="status-badge available"><i></i> Available</span><span class="status-badge occupied"><i></i> Occupied</span><span class="status-badge reserved"><i></i> Reserved</span></div><span class="selection-note" id="map-selection">No space selected</span></div>
+                  <div class="map-footer"><div class="legend"><span class="status-badge available"><i></i> Available</span><span class="status-badge occupied"><i></i> Occupied</span></div><span class="selection-note" id="map-selection">No space selected</span></div>
                 </section>
               </div>
 
@@ -114,7 +115,6 @@
                     <div><label for="reserve-start">Start time</label><input id="reserve-start" type="time" step="60" required></div>
                     <div><label for="reserve-end">End time</label><input id="reserve-end" type="time" step="60" required><span class="midnight-value" id="midnight-value" hidden>24:00</span></div>
                     <label class="midnight-option"><input id="reserve-midnight" type="checkbox"> Until midnight (24:00)</label>
-                    <p class="reservation-hint">Choose a time between now and midnight today.</p>
                   </div>
                   <button class="admin-reserve" id="admin-reserve" type="button" disabled>{{ icon('calendar') }} Reserve space</button>
                   <button class="admin-free" id="admin-free" type="button" disabled>{{ icon('check') }} Make available</button>
@@ -124,8 +124,8 @@
                 </div>
                 {% else %}
                 <button class="primary-button" type="button" id="open-booking" disabled>Booking {{ icon('arrow') }}</button>
-                {% endif %}
                 <p class="muted-note" id="selection-note">Choose a space to view its details.</p>
+                {% endif %}
               </aside>
             </div>
           </section>

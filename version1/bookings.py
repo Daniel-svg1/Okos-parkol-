@@ -1,7 +1,7 @@
 import math
 import re
 from decimal import Decimal, InvalidOperation
-from datetime import date, datetime
+from datetime import date
 from uuid import UUID
 
 import httpx
@@ -9,18 +9,10 @@ from flask import Blueprint, flash, jsonify, redirect, render_template, request,
 from postgrest.exceptions import APIError
 from supabase_auth.errors import AuthError, AuthRetryableError
 
-from admin_parking import normalize_parking_map
+from parking_data import normalize_parking_map, timestamp
 
 
-def timestamp(value):
-    if not isinstance(value, str):
-        raise ValueError("Invalid time")
-    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if parsed.tzinfo is None:
-        raise ValueError("Missing timezone")
-    return parsed
-
-
+# Pénzösszeghez pontos tizedestípust használunk.
 def money_value(value):
     if isinstance(value, bool):
         raise ValueError("Invalid amount")
@@ -32,6 +24,7 @@ def money_value(value):
     return format(amount, ".2f")
 
 
+# A pénztárca csak a megjelenítéshez szükséges mezőket adja vissza.
 def wallet_overview(data):
     balance = money_value(data["balance"])
     transactions = []
@@ -51,7 +44,8 @@ def wallet_overview(data):
     return {"balance": balance, "transactions": transactions}
 
 
-def booking_overview(data):
+# Egy helyhez csoportosítjuk az összes hozzá tartozó idősávot.
+def booking_overview(data, map_only=False):
     spaces = normalize_parking_map(data["spaces"])
     date.fromisoformat(data["schedule_date"])
     timestamp(data["server_time"])
@@ -67,6 +61,10 @@ def booking_overview(data):
         by_id[interval["parking_space_id"]]["intervals"].append({
             "start_time": interval["start_time"], "end_time": interval["end_time"],
         })
+    # A térképnek csak a helyek és az idősávok kellenek.
+    if map_only:
+        return {"spaces": spaces, "schedule_date": data["schedule_date"],
+                "fetched_at": data["server_time"], "source": "supabase"}
     bookings = []
     for row in data["bookings"]:
         UUID(row["id"])
@@ -93,6 +91,7 @@ def booking_overview(data):
 def create_booking_blueprint(client_factory, verify_user):
     pages = Blueprint("bookings", __name__)
 
+    # A lekérdezés a bejelentkezett felhasználó nevében fut.
     def authenticated_client():
         if not session.get("access_token") or not session.get("refresh_token"):
             raise AuthError("Sign in required", None)
@@ -101,6 +100,7 @@ def create_booking_blueprint(client_factory, verify_user):
         client.postgrest.auth(session["access_token"])
         return client
 
+    # Az adatbázishibákból rövid, olvasható üzenetet készítünk.
     def error_response(error):
         if isinstance(error, AuthError) and not isinstance(error, AuthRetryableError):
             session.clear()
@@ -142,11 +142,12 @@ def create_booking_blueprint(client_factory, verify_user):
     def active_page():
         return user_page("active")
 
+    # A térkép és a foglalási űrlap ugyanazt a napi listát kapja.
     @pages.get("/api/bookings")
     def overview():
         try:
             data = authenticated_client().rpc("smart_parking_user_schedule", {}).execute().data
-            return jsonify(**booking_overview(data))
+            return jsonify(**booking_overview(data, map_only=request.args.get("view") == "map"))
         except (AuthError, APIError, httpx.HTTPError, RuntimeError, ValueError, TypeError, KeyError) as error:
             return error_response(error)
 
@@ -158,6 +159,7 @@ def create_booking_blueprint(client_factory, verify_user):
         except (AuthError, APIError, httpx.HTTPError, RuntimeError, ValueError, TypeError, KeyError, InvalidOperation) as error:
             return error_response(error)
 
+    # A feltöltés összegét és kérésazonosítóját a szerver is ellenőrzi.
     @pages.post("/api/wallet/top-up")
     def top_up():
         try:
@@ -184,6 +186,7 @@ def create_booking_blueprint(client_factory, verify_user):
                 return jsonify(error="This money addition could not be processed. Refresh your balance and try again."), 400
             return error_response(error)
 
+    # Az adatbázis együtt ellenőrzi a foglalást és a fizetést.
     @pages.post("/api/bookings")
     def reserve():
         try:
@@ -211,6 +214,7 @@ def create_booking_blueprint(client_factory, verify_user):
         except (AuthError, APIError, httpx.HTTPError, RuntimeError, ValueError, TypeError, KeyError) as error:
             return error_response(error)
 
+    # Ezen az útvonalon lehet parkolást indítani, befejezni vagy lemondani.
     @pages.post("/api/bookings/<uuid:booking_id>/<action>")
     def change_booking(booking_id, action):
         if action not in {"start", "finish", "cancel"}:

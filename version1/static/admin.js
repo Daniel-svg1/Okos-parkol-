@@ -1,3 +1,4 @@
+// A térkép adminműveletei a jobb oldali gombokhoz kapcsolódnak.
 const occupyButton = document.querySelector('#admin-occupy');
 const reserveButton = document.querySelector('#admin-reserve');
 const freeButton = document.querySelector('#admin-free');
@@ -13,12 +14,8 @@ let scheduleDate = null;
 let inputDate = null;
 let serverOffset = 0;
 
-function parkingClock(instant = new Date(Date.now() + serverOffset)) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/Bucharest', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
-  }).formatToParts(instant).map(part => [part.type, part.value]));
-  return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
+function parkingClock(instant = Date.now() + serverOffset) {
+  return bucharestClock(instant);
 }
 
 function reservationRangeValid() {
@@ -28,16 +25,14 @@ function reservationRangeValid() {
     && startInput.value >= clock.time && end > startInput.value && end <= '24:00';
 }
 
+// Az admin és a foglalási oldal közös segéddel állítja be az éjfélt.
 function syncTimeInputs(disabled) {
   const clock = parkingClock();
   if (scheduleDate && inputDate !== scheduleDate) {
     inputDate = scheduleDate;
     startInput.value = clock.time;
-    const [hour, minute] = clock.time.split(':').map(Number);
-    const ending = Math.min(1440, hour * 60 + minute + 60);
-    midnightInput.checked = ending === 1440;
-    endInput.value = ending === 1440 ? '23:59'
-      : `${String(Math.floor(ending / 60)).padStart(2, '0')}:${String(ending % 60).padStart(2, '0')}`;
+    const ending = Math.min(1440, minutes(clock.time) + 60);
+    setBookingEnd(endInput, midnightInput, timeFromMinutes(ending));
   }
   startInput.min = clock.time;
   startInput.max = '23:59';
@@ -50,6 +45,7 @@ function syncTimeInputs(disabled) {
   document.querySelector('#midnight-value').hidden = !midnightInput.checked;
 }
 
+// A kiválasztott helyhez tartozó aktív és jövőbeli foglalások.
 function renderReservations(selected, disabled) {
   const list = document.querySelector('#reservation-list');
   list.replaceChildren();
@@ -57,8 +53,8 @@ function renderReservations(selected, disabled) {
   if (!bookings.length) return;
   list.append(element('p', 'reservation-list-title', 'Reservations today'));
   for (const booking of bookings) {
-    const start = parkingClock(new Date(booking.start_time));
-    const end = parkingClock(new Date(booking.end_time));
+    const start = parkingClock(booking.start_time);
+    const end = parkingClock(booking.end_time);
     const row = element('div', 'reservation-row');
     const times = element('div', '');
     times.append(element('strong', '', `${start.time} – ${end.date !== scheduleDate ? '24:00' : end.time}`));
@@ -77,6 +73,7 @@ function adminSelection() {
   return spaces.find(space => space.id === selectedId);
 }
 
+// A gombok elérhetőségét a hely és az éppen futó művelet határozza meg.
 function syncAdminControls() {
   const selected = adminSelection();
   const disabled = adminBusy || loading || !selected || !scheduleDate;
@@ -96,7 +93,7 @@ function syncAdminControls() {
   const until = document.querySelector('#reservation-until');
   until.hidden = !selected || !selected.reserved;
   until.textContent = selected && selected.reserved
-    ? `Reserved until ${parkingClock(new Date(selected.reserved_until)).date !== scheduleDate
+    ? `Occupied until ${parkingClock(new Date(selected.reserved_until)).date !== scheduleDate
       ? '24:00' : parkingClock(new Date(selected.reserved_until)).time}` : '';
 }
 
@@ -106,6 +103,7 @@ function actionMessage(text, error = false) {
   adminMessage.classList.toggle('is-error', error);
 }
 
+// Mentés után a térképet frissítjük. Hiba esetén üzenetet mutatunk.
 async function saveAdminAction(action, id, sourceId = null, bookingId = null) {
   if (adminBusy || loading || !Number.isInteger(id)) return;
   if (action === 'reserve' && !reservationRangeValid()) {
@@ -138,7 +136,7 @@ async function saveAdminAction(action, id, sourceId = null, bookingId = null) {
     }
     selectedId = id;
     const refreshed = await loadSpaces();
-    actionMessage(refreshed ? 'Saved to Supabase.' : 'Change saved. Refresh to load the latest map.', !refreshed);
+    actionMessage(refreshed ? '' : 'Change saved. Refresh to load the latest map.', !refreshed);
   } catch (error) {
     await loadSpaces();
     actionMessage(error.userMessage || 'Connection interrupted. Refresh to check whether the change was saved.', true);
@@ -166,6 +164,7 @@ carSource.addEventListener('keydown', event => {
   }
 });
 
+// Itt indul az új autó ráhúzása a térképre.
 carSource.addEventListener('dragstart', event => {
   if (!carSource.draggable) { event.preventDefault(); return; }
   draggedCar = { kind: 'new' };
@@ -197,6 +196,7 @@ lot.addEventListener('dragleave', event => {
   if (button && !button.contains(event.relatedTarget)) button.classList.remove('drop-target');
 });
 
+// Attól függően adunk hozzá vagy mozgatunk autót, hogy honnan húzták.
 lot.addEventListener('drop', event => {
   event.preventDefault();
   const button = event.target.closest('[data-id]');
@@ -213,6 +213,7 @@ carExit.addEventListener('dragover', event => {
   carExit.classList.add('drop-target');
 });
 carExit.addEventListener('dragleave', () => carExit.classList.remove('drop-target'));
+// Az autó az eltávolító területre húzva kikerül a helyéről.
 carExit.addEventListener('drop', event => {
   event.preventDefault();
   const car = draggedCar;
@@ -234,9 +235,7 @@ document.addEventListener('parking:data', event => {
   if (!event.detail.schedule_date || !event.detail.server_time) return;
   scheduleDate = event.detail.schedule_date;
   serverOffset = Date.parse(event.detail.server_time) - Date.now();
-  document.querySelector('#reservation-date').textContent = `Today · ${new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/Bucharest', day: 'numeric', month: 'long', year: 'numeric'
-  }).format(new Date(event.detail.server_time))} · Romanian time`;
+  document.querySelector('#reservation-date').textContent = `Today · ${dayLabel(event.detail.server_time)} · Romanian time`;
   syncAdminControls();
 });
 [startInput, endInput, midnightInput].forEach(input => input.addEventListener('input', syncAdminControls));

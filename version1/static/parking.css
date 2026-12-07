@@ -1,3 +1,4 @@
+/* Közös elrendezés, parkolóhelyek, állapotszínek és mobilnézet. */
 :root {
   font-family: "Segoe UI", Arial, sans-serif;
   color: #24334a;
@@ -67,6 +68,7 @@ h2 { margin: 0; font-size: 16px; font-weight: 650; }
 .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(280px, 1fr); gap: 20px; align-items: stretch; }
 .map-column { min-width: 0; }
 .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
+#map-page .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .stat-card { display: flex; align-items: center; gap: 12px; min-height: 81px; padding: 16px 14px; border: 1px solid var(--line); border-radius: 14px; background: #fff; box-shadow: 0 2px 0 #e7edf7; }
 .stat-icon { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: 12px; }
 .stat-card div > span { display: block; color: var(--muted); font-size: 10px; }
@@ -84,13 +86,31 @@ h2 { margin: 0; font-size: 16px; font-weight: 650; }
 .parking-space { position: relative; display: flex; align-items: center; justify-content: center; min-width: 0; height: 94px; padding: 22px 6px 8px; border: 2px solid #fff; border-radius: 9px; transition: box-shadow .15s, transform .15s; }
 .parking-space.available { background: #ddf1e7; }
 .parking-space.occupied { background: #efdee3; }
-.parking-space.reserved { background: #f5e9c2; }
 .parking-space:hover { transform: translateY(-2px); box-shadow: 0 4px 8px #24334a12; }
 .parking-space.is-selected { outline: 3px solid var(--blue); outline-offset: 2px; }
 .space-label { position: absolute; top: 9px; left: 10px; font-size: 11px; font-weight: 700; }
 .is-selected .space-label { top: 6px; left: 5px; right: 5px; padding: 3px 1px; border-radius: 5px; background: var(--blue); color: #fff; }
 .parking-space.is-selected > .icon { color: var(--blue); }
 .parking-space > .icon { width: 22px; height: 22px; margin-top: 9px; }
+.parking-spot { min-width: 0; }
+.parking-spot .parking-space { width: 100%; }
+.space-reservations { position: relative; margin-top: 6px; }
+.space-reservations summary {
+  display: flex; justify-content: center; align-items: center; gap: 3px;
+  min-height: 28px; border-radius: 6px; background: #fdf4dc; color: #70551c;
+  font-size: 11px; font-weight: 650; cursor: pointer; list-style: none;
+}
+.space-reservations summary::-webkit-details-marker { display: none; }
+.space-reservations summary::after { content: '▾'; }
+.space-reservation-list {
+  position: absolute; z-index: 3; top: 100%; left: 0;
+  min-width: max-content; max-height: 170px; overflow: auto;
+  margin: 0; padding: 5px 12px; list-style: none;
+  border: 1px solid var(--line); border-radius: 8px; background: #fff;
+  box-shadow: 0 3px 12px #24334a22; color: #24334a; font-size: 12px;
+}
+.space-reservation-list li { padding: 5px 0; white-space: nowrap; }
+.parking-spot:is([data-column="5"], [data-column="6"]) .space-reservation-list { left: auto; right: 0; }
 .car-emoji { margin-top: 9px; font-family: "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif; font-size: 31px; line-height: 1; }
 .driveway { display: flex; align-items: center; gap: 14px; height: 44px; margin: 13px 0; padding: 0 13px; border-radius: 8px; background: #dfe8ed; color: #788797; }
 .driveway > span:first-child, .driveway > span:last-child { font-size: 8px; font-weight: 600; }
@@ -201,6 +221,8 @@ h2 { margin: 0; font-size: 16px; font-weight: 650; }
   .parking-lot { padding: 10px 7px; }
   .parking-row { gap: 5px; }
   .parking-space { height: 79px; border-radius: 6px; }
+  .space-reservations summary { font-size: clamp(8px, 2.2vw, 11px); }
+  .space-reservations summary::after { display: none; }
   .space-label { top: 7px; left: 5px; font-size: 9px; }
   .is-selected .space-label { left: 2px; right: 2px; font-size: 9px; }
   .parking-space > .icon { width: 18px; height: 18px; }

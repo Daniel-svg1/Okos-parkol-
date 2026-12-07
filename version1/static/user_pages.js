@@ -1,18 +1,17 @@
+// Ez a fájl kezeli az időpontválasztást és az aktív parkolás oldalt.
 const userPage = document.body.dataset.userPage;
 const message = document.querySelector('#user-message');
 const messageText = document.querySelector('#user-message-text');
 const signInLink = document.querySelector('#user-sign-in');
 const refresh = document.querySelector('#user-refresh');
 const money = new Intl.NumberFormat('en-GB', { maximumFractionDigits: 2 });
-const clockFormat = new Intl.DateTimeFormat('en-GB', {
-  timeZone: 'Europe/Bucharest', year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
-});
 let overview = null;
 let loading = false;
 let saving = false;
 let serverOffset = 0;
 let inputDay = null;
+let startFollowsClock = true;
+let useSuggestedEnd = true;
 let nextBoundary = Infinity;
 let lastMinute = '';
 
@@ -23,15 +22,9 @@ function node(tag, className, text) {
   return element;
 }
 
+// A szerver órájához igazítjuk a kijelzett kezdőidőt.
 function clock(value = Date.now() + serverOffset) {
-  const parts = Object.fromEntries(clockFormat.formatToParts(new Date(value)).map(part => [part.type, part.value]));
-  return { date: parts.year + '-' + parts.month + '-' + parts.day, time: parts.hour + ':' + parts.minute };
-}
-
-function dayLabel(value) {
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/Bucharest', day: 'numeric', month: 'long', year: 'numeric'
-  }).format(new Date(value));
+  return bucharestClock(value);
 }
 
 function intervalLabel(booking) {
@@ -46,11 +39,6 @@ function notify(text, error = false, signIn = false) {
   signInLink.hidden = !signIn;
 }
 
-function minutes(value) {
-  const [hours, mins] = value.split(':').map(Number);
-  return hours * 60 + mins;
-}
-
 function duration(value) {
   const mins = Math.max(0, Math.round(value));
   const hours = Math.floor(mins / 60), remainder = mins % 60;
@@ -60,7 +48,7 @@ function duration(value) {
 
 function validOverview(data) {
   return data && Array.isArray(data.spaces) && Array.isArray(data.bookings)
-    && data.timezone === 'Europe/Bucharest' && /^\d{4}-\d{2}-\d{2}$/.test(data.schedule_date)
+    && data.timezone === parkingTimeZone && /^\d{4}-\d{2}-\d{2}$/.test(data.schedule_date)
     && Number.isFinite(Date.parse(data.server_time))
     && data.spaces.every(space => Number.isInteger(space.id) && typeof space.label === 'string'
       && typeof space.occupied === 'boolean' && Number.isFinite(space.hourly_rate) && Array.isArray(space.intervals))
@@ -69,6 +57,7 @@ function validOverview(data) {
       && Number.isFinite(Date.parse(booking.start_time)) && Number.isFinite(Date.parse(booking.end_time)));
 }
 
+// Lekérjük a mai foglalásokat és a saját parkolásokat.
 async function loadOverview(quiet = false) {
   if (loading) return false;
   loading = true;
@@ -108,27 +97,36 @@ async function loadOverview(quiet = false) {
   return success;
 }
 
-function timeRange() {
+// A kiválasztott időszak akkor jó, ha most kezdődik vagy később, és ma véget ér.
+function timeRange(current = clock()) {
   const start = document.querySelector('#booking-start').value;
   const end = document.querySelector('#booking-midnight').checked ? '24:00' : document.querySelector('#booking-end').value;
-  const current = clock();
   return { start, end, valid: Boolean(overview && start && end && overview.schedule_date === current.date
     && start >= current.time && end > start && end <= '24:00') };
 }
 
-function spaceAvailable(space, range) {
-  if (!space || !range.valid) return false;
-  if (space.occupied && range.start === clock().time) return false;
-  const start = minutes(range.start), end = minutes(range.end);
-  return !space.intervals.some(interval => {
-    const from = clock(interval.start_time), to = clock(interval.end_time);
-    const fromMinute = from.date < overview.schedule_date ? 0 : minutes(from.time);
-    const toMinute = to.date > overview.schedule_date ? 1440 : minutes(to.time);
-    return start < toMinute && end > fromMinute;
-  });
+function freeUntil(space, start, currentTime = clock().time) {
+  // A foglalás legkésőbb a következő foglalás kezdetéig tarthat.
+  if (!space || !start || (space.occupied && start === currentTime)) return null;
+  let latestEnd = '24:00';
+  for (const interval of space.intervals) {
+    const from = clock(interval.start_time);
+    const to = clock(Math.ceil(Date.parse(interval.end_time) / 60000) * 60000);
+    const reservedFrom = from.date < overview.schedule_date ? '00:00' : from.time;
+    const reservedTo = to.date > overview.schedule_date ? '24:00' : to.time;
+    if (reservedFrom <= start && start < reservedTo) return null;
+    if (start < reservedFrom && reservedFrom < latestEnd) latestEnd = reservedFrom;
+  }
+  return latestEnd;
 }
 
-function renderBooking() {
+function spaceAvailable(space, range, currentTime) {
+  const limit = range.valid ? freeUntil(space, range.start, currentTime) : null;
+  return limit !== null && range.end <= limit;
+}
+
+function renderBooking(adjustEnd = true) {
+  // Ez a rész csak a mezőket és a kiválasztott parkolóhelyet kezeli.
   const select = document.querySelector('#booking-space');
   const start = document.querySelector('#booking-start');
   const end = document.querySelector('#booking-end');
@@ -146,65 +144,91 @@ function renderBooking() {
     document.querySelector('#booking-label').textContent = '—';
     return;
   }
+  const current = clock();
   if (inputDay !== overview.schedule_date) {
     inputDay = overview.schedule_date;
-    start.value = clock().time;
-    const ending = Math.min(1440, minutes(start.value) + 60);
-    midnight.checked = ending === 1440;
-    end.value = ending === 1440 ? '23:59'
-      : String(Math.floor(ending / 60)).padStart(2, '0') + ':' + String(ending % 60).padStart(2, '0');
+    startFollowsClock = true;
+    useSuggestedEnd = true;
   }
+  if (startFollowsClock) start.value = current.time;
+  if (useSuggestedEnd && start.value) {
+    setBookingEnd(end, midnight, timeFromMinutes(Math.min(1440, minutes(start.value) + 60)));
+  }
+  start.min = current.time;
+  start.max = '23:59';
+  document.querySelector('#booking-day').textContent = 'Today · ' + dayLabel(overview.server_time) + ' · Romanian time';
+  let range = timeRange(current);
+  const previous = Number(select.value || document.body.dataset.selectedSpace);
+  const chosen = overview.spaces.find(space => space.id === previous)
+    || overview.spaces.find(space => spaceAvailable(space, range, current.time)) || overview.spaces[0];
+  const limit = freeUntil(chosen, range.start, current.time);
+  if ((useSuggestedEnd || adjustEnd) && limit && range.end > limit) {
+    setBookingEnd(end, midnight, limit);
+    range = timeRange(current);
+  }
+  end.min = start.value;
+  end.max = limit && limit !== '24:00' ? limit : '23:59';
   end.disabled = disabled || midnight.checked;
   end.hidden = midnight.checked;
+  midnight.disabled = disabled || (!midnight.checked && limit !== '24:00');
   document.querySelector('#booking-midnight-value').hidden = !midnight.checked;
-  start.min = clock().time;
-  start.max = '23:59';
-  end.min = start.value;
-  end.max = '23:59';
-  document.querySelector('#booking-day').textContent = 'Today · ' + dayLabel(overview.server_time) + ' · Romanian time';
-  const range = timeRange();
-  const previous = Number(select.value || document.body.dataset.selectedSpace);
   select.replaceChildren();
   for (const space of overview.spaces) {
-    const option = node('option', '', space.label + ' · ' + (spaceAvailable(space, range) ? 'Available' : 'Unavailable for this time'));
+    const option = node('option', '', space.label + ' · ' + (spaceAvailable(space, range, current.time) ? 'Available' : 'Unavailable for this time'));
     option.value = String(space.id);
     select.append(option);
   }
-  const chosen = overview.spaces.find(space => space.id === previous)
-    || overview.spaces.find(space => spaceAvailable(space, range)) || overview.spaces[0];
   select.value = chosen ? String(chosen.id) : '';
-  const available = spaceAvailable(chosen, range);
+  const available = range.valid && limit !== null && range.end <= limit;
+  const enoughBalance = renderBookingSummary(chosen, range, available);
+  renderSchedule(chosen);
+  confirm.disabled = disabled || !available || !enoughBalance;
+  confirm.firstChild.textContent = saving ? 'Paying and booking… ' : 'Pay and book ';
+  document.querySelector('#space-help').textContent = bookingHelp(range, limit, current.time);
+}
+
+function bookingHelp(range, limit, currentTime) {
+  if (range.start && range.start < currentTime) return 'This start time has passed. Choose the current time or a later one.';
+  if (!range.valid) return 'Choose a valid time between now and midnight.';
+  if (limit === null) return 'This space is unavailable at the selected start time.';
+  if (limit !== '24:00') return `You can book this space until ${limit}. The next reservation starts then.`;
+  return 'Available for your selected time.';
+}
+
+function renderBookingSummary(chosen, range, available) {
+  // Külön rész mutatja az időt, a díjat és azt, hogy elég-e az egyenleg.
   document.querySelector('#booking-label').textContent = chosen ? chosen.label : '—';
   const badge = document.querySelector('#booking-availability');
   badge.className = 'status-badge ' + (available ? 'available' : 'occupied');
   badge.querySelector('span').textContent = available ? 'Available' : 'Unavailable';
-  document.querySelector('#space-help').textContent = !range.valid ? 'Choose a valid time between now and midnight.'
-    : available ? 'Available for your selected time.' : 'Choose another time or parking space.';
   document.querySelector('#summary-date').textContent = dayLabel(overview.server_time);
   document.querySelector('#summary-time').textContent = range.start && range.end ? range.start + ' – ' + range.end : '—';
   document.querySelector('#summary-rate').textContent = chosen ? money.format(chosen.hourly_rate) + ' RON / hour' : '—';
   const mins = range.valid ? minutes(range.end) - minutes(range.start) : null;
   document.querySelector('#summary-duration').textContent = mins === null ? '—' : duration(mins);
-  document.querySelector('#summary-total').textContent = chosen && mins !== null
-    ? money.format(chosen.hourly_rate * mins / 60) + ' RON' : '—';
-  const total = chosen && mins !== null ? Math.round(chosen.hourly_rate * mins / 60 * 100) : null;
+  const price = chosen && mins !== null ? chosen.hourly_rate * mins / 60 : null;
+  document.querySelector('#summary-total').textContent = price === null ? '—' : money.format(price) + ' RON';
+  const total = price === null ? null : Math.round(price * 100);
   const balance = window.parkingWallet ? window.parkingWallet.balance : null;
-  const enough = balance !== null && total !== null && Math.round(balance * 100) >= total;
+  const balanceInBani = balance === null ? null : Math.round(balance * 100);
+  const enough = balanceInBani !== null && total !== null && balanceInBani >= total;
   const walletNotice = document.querySelector('#booking-wallet-notice');
   walletNotice.classList.toggle('is-error', balance !== null && total !== null && !enough);
   walletNotice.textContent = balance === null ? 'Loading your balance…' : total === null ? 'Choose a space and a valid time.'
     : enough ? 'Your balance covers this booking.'
-    : 'Not enough balance. Add ' + money.format((total - Math.round(balance * 100)) / 100) + ' more lei to pay for this space.';
-  confirm.disabled = disabled || !available || !enough;
-  confirm.firstChild.textContent = saving ? 'Paying and booking… ' : 'Pay and book ';
+    : 'Not enough balance. Add ' + money.format((total - balanceInBani) / 100) + ' more lei to pay for this space.';
+  return enough;
+}
+
+function renderSchedule(chosen) {
+  // A kiválasztott hely már lefoglalt idősávjai.
   const schedule = document.querySelector('#space-schedule');
   schedule.replaceChildren();
-  if (chosen && chosen.intervals.length) {
-    schedule.append(node('p', '', 'Already reserved today · ' + chosen.label));
-    const intervals = node('div', 'interval-chips');
-    for (const interval of chosen.intervals) intervals.append(node('span', '', intervalLabel(interval)));
-    schedule.append(intervals);
-  }
+  if (!chosen || !chosen.intervals.length) return;
+  schedule.append(node('p', '', 'Already reserved today · ' + chosen.label));
+  const intervals = node('div', 'interval-chips');
+  for (const interval of chosen.intervals) intervals.append(node('span', '', intervalLabel(interval)));
+  schedule.append(intervals);
 }
 
 function emptyCard(title, text) {
@@ -230,6 +254,7 @@ function timer(value, kind, className = '') {
   return span;
 }
 
+// Külön jeleníti meg a folyamatban lévő, jövőbeli és lezárt parkolást.
 function renderActive() {
   const current = document.querySelector('#current-parking');
   const reservations = document.querySelector('#user-reservations');
@@ -296,6 +321,7 @@ function renderActive() {
   updateTimers();
 }
 
+// A futó parkolás időmérője az aktuális időből számol.
 function updateTimers() {
   const now = Date.now() + serverOffset;
   document.querySelectorAll('[data-timer-at]').forEach(element => {
@@ -317,6 +343,7 @@ function updatePage() {
   else renderActive();
 }
 
+// A módosítások mellé az űrlap ellenőrző kódját is elküldjük.
 async function post(url, values) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
@@ -334,6 +361,7 @@ async function post(url, values) {
   } finally { clearTimeout(timeout); }
 }
 
+// A végső idő- és fizetési ellenőrzést a szerver végzi.
 async function createBooking(event) {
   event.preventDefault();
   if (saving || loading || !overview) return;
@@ -353,6 +381,7 @@ async function createBooking(event) {
   }
 }
 
+// A mentés után újra lekérjük a foglalásokat és az egyenleget.
 async function changeBooking(booking, action) {
   if (saving || loading) return;
   saving = true; updatePage(); notify('Saving your parking information…');
@@ -371,8 +400,19 @@ refresh.addEventListener('click', () => loadOverview());
 window.addEventListener('wallet-updated', () => { if (userPage === 'booking') renderBooking(); });
 if (userPage === 'booking') {
   document.querySelector('#booking-form').addEventListener('submit', createBooking);
-  ['booking-space', 'booking-start', 'booking-end', 'booking-midnight'].forEach(id => {
-    document.getElementById(id).addEventListener('input', renderBooking);
+  document.querySelector('#booking-space').addEventListener('change', () => renderBooking());
+  const start = document.querySelector('#booking-start');
+  const end = document.querySelector('#booking-end');
+  start.addEventListener('input', () => { startFollowsClock = false; renderBooking(false); });
+  start.addEventListener('change', () => {
+    startFollowsClock = start.value === clock().time;
+    renderBooking();
+  });
+  end.addEventListener('input', () => { useSuggestedEnd = false; renderBooking(false); });
+  end.addEventListener('change', () => { useSuggestedEnd = false; renderBooking(); });
+  document.querySelector('#booking-midnight').addEventListener('change', () => {
+    useSuggestedEnd = false;
+    renderBooking();
   });
 }
 const dialog = document.querySelector('#working-dialog');
@@ -389,7 +429,7 @@ setInterval(() => {
   } else if (clock().time !== lastMinute) {
     lastMinute = clock().time;
     if (clock().date !== overview.schedule_date && !saving && !loading) loadOverview();
-    else renderBooking();
+    else renderBooking(false);
   }
 }, 1000);
 setInterval(() => {

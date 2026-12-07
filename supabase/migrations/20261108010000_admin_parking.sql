@@ -1,3 +1,4 @@
+-- Az admin hozzáférése és a parkolóhelyeken végezhető műveletek.
 begin;
 
 create table if not exists public.parking_spaces (

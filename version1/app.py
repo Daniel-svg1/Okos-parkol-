@@ -13,10 +13,11 @@ from postgrest.exceptions import APIError
 from supabase import ClientOptions, create_client
 from supabase_auth.errors import AuthApiError, AuthError, AuthRetryableError
 
-from parking_data import preview_spaces
-from admin_parking import admin, read_parking_map
+from parking_data import preview_spaces, read_parking_map
+from admin_parking import admin
 from bookings import create_booking_blueprint
 
+# A beállításokat a saját mappánkból töltjük be.
 load_dotenv(Path(__file__).with_name(".env"))
 load_dotenv(Path(__file__).with_name(".env.example"))
 
@@ -39,6 +40,7 @@ app.config.update(
 app.register_blueprint(admin)
 
 
+# Minden kérés a projekthez tartozó Supabase-klienst kap.
 def supabase_client():
     if not app.config["SUPABASE_URL"] or not app.config["SUPABASE_PUBLISHABLE_KEY"]:
         raise RuntimeError("Missing Supabase configuration")
@@ -51,6 +53,7 @@ def supabase_client():
     )
 
 
+# A belépés után eltároljuk a munkamenethez szükséges adatokat.
 def save_login(auth_session):
     session.clear()
     session.permanent = True
@@ -58,6 +61,7 @@ def save_login(auth_session):
     session["refresh_token"] = auth_session.refresh_token
 
 
+# Lejárt belépéskor megpróbáljuk megújítani a munkamenetet.
 def verified_user(client):
     try:
         user = client.auth.get_user(session["access_token"]).user
@@ -87,6 +91,7 @@ def csrf_context():
     return {"csrf_token": session["csrf_token"]}
 
 
+# Írás előtt ellenőrizzük, hogy a kérés a saját űrlapunkról jött.
 @app.before_request
 def check_csrf():
     if request.method == "POST":
@@ -124,51 +129,53 @@ def valid_email(email):
     return len(email) <= 255 and re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email)
 
 
+def auth_form_error(email, name, password, is_register):
+    # A hibás mezőket még a Supabase-hívás előtt jelezzük.
+    if not valid_email(email):
+        return "Enter a valid email address."
+    if is_register and not 1 <= len(name) <= 100:
+        return "Enter your name (up to 100 characters)."
+    if is_register and not 8 <= len(password) <= 128:
+        return "Enter a password of 8 to 128 characters."
+    if not password:
+        return "Enter your password."
+    return None
+
+
 def auth_page(is_register=False):
-    error = None
-    status = 200
-    email = ""
-    name = ""
-    if request.method == "POST":
-        email = request.form.get("email", "").strip().lower()
-        name = request.form.get("name", "").strip()
-        password = request.form.get("password", "")
-        if not valid_email(email):
-            error = "Enter a valid email address."
-        elif is_register and not 1 <= len(name) <= 100:
-            error = "Enter your name (up to 100 characters)."
-        elif not password or (is_register and not 8 <= len(password) <= 128):
-            error = "Enter a password of 8 to 128 characters." if is_register else "Enter your password."
-        else:
-            try:
-                client = supabase_client()
-                if is_register:
-                    result = client.auth.sign_up({
-                        "email": email,
-                        "password": password,
-                        "options": {
-                            "data": {"full_name": name},
-                            "email_redirect_to": app.config["AUTH_REDIRECT_URL"],
-                        },
-                    })
-                    if result.session:
-                        save_login(result.session)
-                        return redirect(url_for("inside"))
+    # GET megnyitja az űrlapot, POST feldolgozza a megadott adatokat.
+    if request.method != "POST":
+        return render_template("index.html", is_register=is_register, error=None, email="", name=""), 200
+
+    email = request.form.get("email", "").strip().lower()
+    name = request.form.get("name", "").strip()
+    password = request.form.get("password", "")
+    error = auth_form_error(email, name, password, is_register)
+    status = 400
+
+    if error is None:
+        try:
+            auth = supabase_client().auth
+            credentials = {"email": email, "password": password}
+            if is_register:
+                result = auth.sign_up({**credentials, "options": {
+                    "data": {"full_name": name},
+                    "email_redirect_to": app.config["AUTH_REDIRECT_URL"],
+                }})
+                if not result.session:
                     flash("Check your email to confirm your account, then sign in. If you already registered, use your existing account.")
                     return redirect(url_for("index"))
-                result = client.auth.sign_in_with_password({"email": email, "password": password})
+            else:
+                result = auth.sign_in_with_password(credentials)
                 if not result.session:
                     raise AuthError("No session returned", None)
-                save_login(result.session)
-                return redirect(url_for("inside"))
-            except (AuthRetryableError, httpx.HTTPError, RuntimeError):
-                error = "We could not connect to the sign-in service. Please try again shortly."
-                status = 503
-            except AuthError as exc:
-                error = auth_error_message(exc)
-                status = 400
-        if error and status == 200:
-            status = 400
+            save_login(result.session)
+            return redirect(url_for("inside"))
+        except (AuthRetryableError, httpx.HTTPError, RuntimeError):
+            error = "We could not connect to the sign-in service. Please try again shortly."
+            status = 503
+        except AuthError as exc:
+            error = auth_error_message(exc)
     return render_template("index.html", is_register=is_register, error=error, email=email, name=name), status
 
 
@@ -207,6 +214,7 @@ def confirmed():
     return render_template("confirmed.html")
 
 
+# A valódi térképhez érvényes bejelentkezés szükséges.
 @app.get("/inside")
 def inside():
     if not session.get("access_token") or not session.get("refresh_token"):
@@ -223,6 +231,7 @@ def inside():
     return render_template("inside.html")
 
 
+# Az előnézet bejelentkezés nélkül megnyitható.
 @app.get("/preview")
 def parking_preview():
     return render_template("inside.html", preview_mode=True)
@@ -264,6 +273,7 @@ def parking_spaces_preview_api():
         return jsonify(error="Demo parking data could not be loaded. Please try again.", code="unavailable"), 503
 
 
+# Kilépéskor töröljük a böngésző munkamenetét.
 @app.post("/logout")
 def logout():
     try:
@@ -278,4 +288,5 @@ def logout():
 
 
 if __name__ == "__main__":
+    # A Flask a helyi 5000-es porton fogadja a böngésző kéréseit.
     app.run(host="127.0.0.1", port=5000, debug=False)

@@ -1,3 +1,4 @@
+-- A bejelentkezett felhasználók profilja és hozzáférése.
 begin;
 
 create table if not exists public.users (

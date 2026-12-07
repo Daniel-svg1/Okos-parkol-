@@ -3,3 +3,4 @@ __pycache__/
 *.py[cod]
 .env
 version1/instance/
+supabase/.temp/

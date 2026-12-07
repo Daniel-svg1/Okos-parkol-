@@ -1,10 +1,10 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-set "parking_start_page=http://127.0.0.1:5000"
-if /i "%~1"=="preview" set "parking_start_page=http://127.0.0.1:5000/preview"
-if /i "%~1"=="admin" set "parking_start_page=http://127.0.0.1:5000/admin"
+rem A weboldal a helyi 5000-es porton indul.
+set "parking_url=http://127.0.0.1:5000"
 
+rem Elso inditaskor helyi Python-kornyezetet keszitunk.
 if exist ".venv\Scripts\python.exe" goto check_flask
 
 where py >nul 2>nul
@@ -32,16 +32,17 @@ echo.
 start /b "" ".venv\Scripts\python.exe" app.py
 set /a parking_wait_count=0
 
+rem Akkor nyitjuk meg a bongeszot, amikor a szerver mar valaszol.
 :wait_server
 timeout /t 1 /nobreak >nul
-curl -s http://127.0.0.1:5000 >nul 2>nul
+curl -s "%parking_url%" >nul 2>nul
 if not errorlevel 1 goto open_browser
 set /a parking_wait_count+=1
 if %parking_wait_count% geq 30 goto failed
 goto wait_server
 
 :open_browser
-start "" "%parking_start_page%"
+start "" "%parking_url%"
 
 pause >nul
 exit /b 0

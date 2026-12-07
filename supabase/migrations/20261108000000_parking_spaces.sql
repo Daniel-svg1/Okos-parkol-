@@ -1,3 +1,4 @@
+-- A parkolóhelyek táblája és a térkép alapadatai.
 begin;
 
 create table if not exists public.parking_spaces (

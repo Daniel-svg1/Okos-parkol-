@@ -1,3 +1,4 @@
+-- Az admin a mai napra kérhet le és hozhat létre foglalásokat.
 begin;
 
 create or replace function public.smart_parking_admin_schedule(p_server_key text)

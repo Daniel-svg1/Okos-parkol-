@@ -1,3 +1,4 @@
+-- A bemutatóegyenleg feltöltése, a parkolási díj levonása és visszatérítése.
 begin;
 
 alter table public.users add column if not exists balance numeric(14,2) not null default 0
