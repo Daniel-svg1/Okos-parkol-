@@ -16,7 +16,7 @@ A `version1/inditas.bat` elindítja a szervert és megnyitja a weboldalt a helyi
 
 ## Bemutatófiókok
 
-Az `inditas.bat` indítása után a belépőoldalon a `fel 1`, `fel 2`, `tanar1` vagy `tanar 2` névvel lehet belépni. Mind a négy fiók helyi bemutatókódja `123`. A fiókoknak a Supabase Authentication alatt kell létezniük. A `version1/.env` fájlban add meg a négy fiókhoz tartozó e-mailt és jelszót a `.env.example` szerinti `DEMO_*` változókban. A foglalások és az egyenlegek a Supabase-ben tárolódnak.
+Az `inditas.bat` indítása után a belépőoldalon a `fel 1`, `fel 2`, `tanar1` vagy `tanar 2` névvel lehet belépni. Mind a négy fiók helyi bemutatókódja `123`. A repóból letöltött példányban ez a négy fiók külön beállítás nélkül használható. Az Admin menü saját belépéssel működik. A foglalások és az egyenlegek a Supabase-ben tárolódnak.
 
 ## Adatbázis
 
