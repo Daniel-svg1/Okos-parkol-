@@ -78,7 +78,7 @@ async function loadOverview(quiet = false) {
     if (!validOverview(data)) throw new Error('Invalid parking information');
     overview = data;
     serverOffset = Date.parse(data.server_time) - Date.now();
-    document.querySelector('#data-source span').textContent = overview.source === 'local_demo' ? 'Local demo' : 'Parking data';
+    document.querySelector('#data-source span').textContent = 'Parking data';
     notify('');
     success = true;
   } catch (error) {

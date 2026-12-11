@@ -10,7 +10,7 @@
   </head>
   <body class="admin-login-page">
     <main class="admin-login card">
-      <a class="admin-login-brand" href="{{ url_for('parking_preview') }}"><span class="brand-mark">P</span><span>Smart Parking</span></a>
+      <a class="admin-login-brand" href="{{ url_for('inside') }}"><span class="brand-mark">P</span><span>Smart Parking</span></a>
       <p class="overline">Admin dashboard</p>
       <h1>Admin access</h1>
       <p>Enter your admin code to manage the parking area.</p>
@@ -21,7 +21,7 @@
         {% if error %}<p class="admin-login-error" role="alert">{{ error }}</p>{% endif %}
         <button class="primary-button" type="submit">Enter dashboard <span aria-hidden="true">→</span></button>
       </form>
-      <a class="admin-back" href="{{ url_for('parking_preview') }}">← Back to parking map</a>
+      <a class="admin-back" href="{{ url_for('inside') }}">← Back to parking map</a>
     </main>
   </body>
 </html>

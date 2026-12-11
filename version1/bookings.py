@@ -1,7 +1,6 @@
 import math
 import re
 from decimal import Decimal, InvalidOperation
-from functools import partial
 from datetime import date
 from uuid import UUID
 
@@ -11,7 +10,6 @@ from postgrest.exceptions import APIError
 from supabase_auth.errors import AuthError, AuthRetryableError
 
 from parking_data import normalize_parking_map, timestamp
-from demo_accounts import demo_user, demo_rpc
 
 
 def money_value(value):
@@ -50,7 +48,6 @@ def booking_overview(data, map_only=False):
     timestamp(data["server_time"])
     if data["timezone"] != "Europe/Bucharest":
         raise ValueError("Invalid timezone")
-    source = data.get("source", "supabase")
     by_id = {space["id"]: space for space in spaces}
     for space in spaces:
         space["intervals"] = []
@@ -63,7 +60,7 @@ def booking_overview(data, map_only=False):
         })
     if map_only:
         return {"spaces": spaces, "schedule_date": data["schedule_date"],
-                "fetched_at": data["server_time"], "source": source}
+                "fetched_at": data["server_time"], "source": "supabase"}
     bookings = []
     for row in data["bookings"]:
         UUID(row["id"])
@@ -84,7 +81,7 @@ def booking_overview(data, map_only=False):
             "actual_end": row.get("actual_end"), "status": row["status"],
             "hourly_rate": rate, "estimated_total": estimate})
     return {"spaces": spaces, "bookings": bookings, "schedule_date": data["schedule_date"],
-            "server_time": data["server_time"], "timezone": data["timezone"], "source": source}
+            "server_time": data["server_time"], "timezone": data["timezone"], "source": "supabase"}
 
 
 def create_booking_blueprint(client_factory, verify_user):
@@ -97,13 +94,6 @@ def create_booking_blueprint(client_factory, verify_user):
         verify_user(client)
         client.postgrest.auth(session["access_token"])
         return client
-
-    def request_rpc():
-        name = demo_user()
-        if name:
-            return partial(demo_rpc, name)
-        client = authenticated_client()
-        return lambda function, params: client.rpc(function, params).execute().data
 
     def error_response(error):
         if isinstance(error, AuthError) and not isinstance(error, AuthRetryableError):
@@ -127,8 +117,7 @@ def create_booking_blueprint(client_factory, verify_user):
 
     def user_page(page):
         try:
-            if not demo_user():
-                authenticated_client()
+            authenticated_client()
         except (AuthRetryableError, httpx.HTTPError, RuntimeError):
             return render_template("unavailable.html"), 503
         except AuthError:
@@ -150,7 +139,7 @@ def create_booking_blueprint(client_factory, verify_user):
     @pages.get("/api/bookings")
     def overview():
         try:
-            data = request_rpc()("smart_parking_user_schedule", {})
+            data = authenticated_client().rpc("smart_parking_user_schedule", {}).execute().data
             return jsonify(**booking_overview(data, map_only=request.args.get("view") == "map"))
         except (AuthError, APIError, httpx.HTTPError, RuntimeError, ValueError, TypeError, KeyError) as error:
             return error_response(error)
@@ -158,7 +147,7 @@ def create_booking_blueprint(client_factory, verify_user):
     @pages.get("/api/wallet")
     def wallet():
         try:
-            data = request_rpc()("smart_parking_wallet_overview", {})
+            data = authenticated_client().rpc("smart_parking_wallet_overview", {}).execute().data
             return jsonify(**wallet_overview(data))
         except (AuthError, APIError, httpx.HTTPError, RuntimeError, ValueError, TypeError, KeyError, InvalidOperation) as error:
             return error_response(error)
@@ -166,7 +155,7 @@ def create_booking_blueprint(client_factory, verify_user):
     @pages.post("/api/wallet/top-up")
     def top_up():
         try:
-            rpc = request_rpc()
+            client = authenticated_client()
         except (AuthError, httpx.HTTPError, RuntimeError) as error:
             return error_response(error)
         try:
@@ -180,9 +169,9 @@ def create_booking_blueprint(client_factory, verify_user):
         except (KeyError, ValueError, TypeError, InvalidOperation):
             return jsonify(error="Enter an amount from 0.01 to 1,000,000 lei, with up to two decimal places."), 400
         try:
-            result = rpc("smart_parking_wallet_top_up", {
+            result = client.rpc("smart_parking_wallet_top_up", {
                 "p_amount": format(amount, ".2f"), "p_request_id": identifier,
-            })
+            }).execute().data
             return jsonify(ok=True, balance=money_value(result["balance"]))
         except (AuthError, APIError, httpx.HTTPError, RuntimeError, ValueError, TypeError, KeyError, InvalidOperation) as error:
             if isinstance(error, APIError) and error.code == "PT400":
@@ -192,7 +181,7 @@ def create_booking_blueprint(client_factory, verify_user):
     @pages.post("/api/bookings")
     def reserve():
         try:
-            rpc = request_rpc()
+            client = authenticated_client()
         except (AuthError, httpx.HTTPError, RuntimeError) as error:
             return error_response(error)
         try:
@@ -207,10 +196,10 @@ def create_booking_blueprint(client_factory, verify_user):
         except (KeyError, ValueError, TypeError):
             return jsonify(error="Choose a parking space and a valid time interval."), 400
         try:
-            result = rpc("smart_parking_user_action", {
+            result = client.rpc("smart_parking_user_action", {
                 "p_action": "reserve", "p_space_id": space_id,
                 "p_day": day, "p_start": start, "p_end": end,
-            })
+            }).execute().data
             identifier = str(UUID(result["booking_id"]))
             return jsonify(ok=True, booking_id=identifier), 201
         except (AuthError, APIError, httpx.HTTPError, RuntimeError, ValueError, TypeError, KeyError) as error:
@@ -221,9 +210,9 @@ def create_booking_blueprint(client_factory, verify_user):
         if action not in {"start", "finish", "cancel"}:
             return jsonify(error="Choose a valid parking action."), 400
         try:
-            request_rpc()("smart_parking_user_action", {
+            authenticated_client().rpc("smart_parking_user_action", {
                 "p_action": action, "p_booking_id": str(booking_id),
-            })
+            }).execute()
             return jsonify(ok=True)
         except (AuthError, APIError, httpx.HTTPError, RuntimeError) as error:
             if action == "cancel" and isinstance(error, APIError) and error.code == "PT409":

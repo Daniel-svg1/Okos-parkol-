@@ -17,7 +17,7 @@ python -m venv .venv
 if errorlevel 1 goto failed
 
 :check_flask
-".venv\Scripts\python.exe" -c "import flask, supabase, dotenv, tzdata" >nul 2>nul
+".venv\Scripts\python.exe" -c "import flask, supabase, dotenv" >nul 2>nul
 if not errorlevel 1 goto run
 ".venv\Scripts\python.exe" -m pip --version >nul 2>nul
 if errorlevel 1 (

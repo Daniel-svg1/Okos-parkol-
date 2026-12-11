@@ -4,7 +4,6 @@ import re
 import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-import sqlite3
 
 import httpx
 from dotenv import load_dotenv
@@ -13,10 +12,10 @@ from postgrest.exceptions import APIError
 from supabase import ClientOptions, create_client
 from supabase_auth.errors import AuthApiError, AuthError, AuthRetryableError
 
-from parking_data import preview_spaces, read_parking_map
+from parking_data import read_parking_map
 from admin_parking import admin
 from bookings import create_booking_blueprint
-from demo_accounts import DEMO_NAMES, demo_enabled, demo_user
+from demo_accounts import DEMO_NAMES, demo_credentials, demo_enabled
 
 load_dotenv(Path(__file__).with_name(".env"))
 load_dotenv(Path(__file__).with_name(".env.example"))
@@ -33,8 +32,6 @@ app.config.update(
     SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE", "false").lower() == "true",
     PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
     MAX_CONTENT_LENGTH=16 * 1024,
-    PARKING_PREVIEW_DATABASE=Path(app.instance_path) / "parking_preview.sqlite3",
-    DEMO_DATABASE=Path(app.instance_path) / "demo_accounts.sqlite3",
     LOCAL_DEMO=os.getenv("PARKING_LOCAL_DEMO") == "1",
     PARKING_ADMIN_SECRET=os.getenv("PARKING_ADMIN_SECRET", ""),
     ADMIN_CODE=os.getenv("ADMIN_CODE", "1234"),
@@ -55,11 +52,13 @@ def supabase_client():
     )
 
 
-def save_login(auth_session):
+def save_login(auth_session, demo_name=None):
     session.clear()
     session.permanent = True
     session["access_token"] = auth_session.access_token
     session["refresh_token"] = auth_session.refresh_token
+    if demo_name:
+        session["demo_name"] = demo_name
 
 
 def verified_user(client):
@@ -72,7 +71,7 @@ def verified_user(client):
         if not refreshed.session:
             raise AuthError("Session expired", None)
         csrf_token = session.get("csrf_token")
-        save_login(refreshed.session)
+        save_login(refreshed.session, session.get("demo_name"))
         if csrf_token:
             session["csrf_token"] = csrf_token
         user = client.auth.get_user(refreshed.session.access_token).user
@@ -88,7 +87,7 @@ app.register_blueprint(create_booking_blueprint(lambda: supabase_client(), verif
 def csrf_context():
     if "csrf_token" not in session:
         session["csrf_token"] = secrets.token_urlsafe(32)
-    return {"csrf_token": session["csrf_token"], "demo_enabled": demo_enabled(), "demo_name": demo_user()}
+    return {"csrf_token": session["csrf_token"], "demo_enabled": demo_enabled(), "demo_name": session.get("demo_name")}
 
 
 @app.before_request
@@ -147,22 +146,24 @@ def auth_page(is_register=False):
     email = request.form.get("email", "").strip().lower()
     name = request.form.get("name", "").strip()
     password = request.form.get("password", "")
-    if not is_register and demo_enabled() and email in DEMO_NAMES:
-        if password != "123":
-            return render_template("index.html", is_register=False, email=email,
-                                   error="Incorrect demo password."), 401
-        session.clear()
-        session.permanent = True
-        session["demo_user"] = email
-        return redirect(url_for("inside"))
-
-    error = auth_form_error(email, name, password, is_register)
+    alias = email.replace(" ", "")
+    demo_name = DEMO_NAMES.get(alias) if not is_register and demo_enabled() else None
     status = 400
+    if demo_name:
+        credentials = demo_credentials(alias)
+        if password != "123":
+            error, status = "Incorrect demo password.", 401
+        elif not credentials:
+            error, status = "This demo account needs local configuration.", 503
+        else:
+            error = None
+    else:
+        credentials = {"email": email, "password": password}
+        error = auth_form_error(email, name, password, is_register)
 
     if error is None:
         try:
             auth = supabase_client().auth
-            credentials = {"email": email, "password": password}
             if is_register:
                 result = auth.sign_up({**credentials, "options": {
                     "data": {"full_name": name},
@@ -175,7 +176,7 @@ def auth_page(is_register=False):
                 result = auth.sign_in_with_password(credentials)
                 if not result.session:
                     raise AuthError("No session returned", None)
-            save_login(result.session)
+            save_login(result.session, demo_name)
             return redirect(url_for("inside"))
         except (AuthRetryableError, httpx.HTTPError, RuntimeError):
             error = "We could not connect to the sign-in service. Please try again shortly."
@@ -222,8 +223,6 @@ def confirmed():
 
 @app.get("/inside")
 def inside():
-    if demo_user():
-        return render_template("inside.html")
     if not session.get("access_token") or not session.get("refresh_token"):
         return redirect(url_for("index"))
     try:
@@ -238,11 +237,6 @@ def inside():
     return render_template("inside.html")
 
 
-@app.get("/preview")
-def parking_preview():
-    return render_template("inside.html", preview_mode=True)
-
-
 def parking_response(spaces, source):
     return jsonify(spaces=spaces, source=source,
                    fetched_at=datetime.now(timezone.utc).isoformat())
@@ -250,8 +244,6 @@ def parking_response(spaces, source):
 
 @app.get("/api/parking-spaces")
 def parking_spaces_api():
-    if demo_user():
-        return redirect(url_for("bookings.overview", view="map"))
     if not session.get("access_token") or not session.get("refresh_token"):
         return jsonify(error="Please sign in to load parking spaces.", code="auth_required"), 401
     try:
@@ -270,15 +262,6 @@ def parking_spaces_api():
         return jsonify(error="Parking data could not be loaded. Please try again.", code="unavailable"), 503
     except (ValueError, TypeError, KeyError):
         return jsonify(error="Parking data could not be loaded. Please try again.", code="invalid_data"), 503
-
-
-@app.get("/api/preview/parking-spaces")
-def parking_spaces_preview_api():
-    try:
-        spaces = preview_spaces(app.config["PARKING_PREVIEW_DATABASE"])
-        return parking_response(spaces, "local_demo")
-    except (sqlite3.Error, OSError, ValueError, TypeError, KeyError):
-        return jsonify(error="Demo parking data could not be loaded. Please try again.", code="unavailable"), 503
 
 
 @app.post("/logout")

@@ -180,7 +180,7 @@ function renderSpaces(rows, day, now) {
 
 function validPayload(payload) {
   const fetchedAt = payload?.fetched_at ?? payload?.server_time;
-  if (!payload || !Array.isArray(payload.spaces) || !['local_demo', 'supabase'].includes(payload.source)
+  if (!payload || !Array.isArray(payload.spaces) || payload.source !== 'supabase'
       || typeof fetchedAt !== 'string' || Number.isNaN(Date.parse(fetchedAt))) return false;
   if (showSchedule && !/^\d{4}-\d{2}-\d{2}$/.test(payload.schedule_date)) return false;
   const ids = new Set(), labels = new Set(), coordinates = new Set();
@@ -244,8 +244,8 @@ async function loadSpaces(quiet = false) {
     renderSpaces([...payload.spaces].sort((a, b) => a.map_y - b.map_y || a.map_x - b.map_x), payload.schedule_date, fetched.getTime());
     message.hidden = payload.spaces.length > 0;
     messageText.textContent = 'No parking spaces are available to display yet.';
-    sourceBadge.querySelector('span').textContent = payload.source === 'local_demo' ? 'Local demo' : 'Parking data';
-    sourceBadge.title = payload.source === 'local_demo' ? 'Sample data from a local database' : 'Parking data from the database';
+    sourceBadge.querySelector('span').textContent = 'Parking data';
+    sourceBadge.title = 'Parking data from the database';
     document.querySelector('[data-display-date]').textContent = fetched.toLocaleDateString('en-GB', {
       day: 'numeric', month: 'long', year: 'numeric', ...(showSchedule ? { timeZone: parkingTimeZone } : {})
     });
