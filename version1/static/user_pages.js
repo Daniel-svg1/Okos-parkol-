@@ -1,4 +1,3 @@
-// Ez a fájl kezeli az időpontválasztást és az aktív parkolás oldalt.
 const userPage = document.body.dataset.userPage;
 const message = document.querySelector('#user-message');
 const messageText = document.querySelector('#user-message-text');
@@ -22,7 +21,6 @@ function node(tag, className, text) {
   return element;
 }
 
-// A szerver órájához igazítjuk a kijelzett kezdőidőt.
 function clock(value = Date.now() + serverOffset) {
   return bucharestClock(value);
 }
@@ -57,7 +55,6 @@ function validOverview(data) {
       && Number.isFinite(Date.parse(booking.start_time)) && Number.isFinite(Date.parse(booking.end_time)));
 }
 
-// Lekérjük a mai foglalásokat és a saját parkolásokat.
 async function loadOverview(quiet = false) {
   if (loading) return false;
   loading = true;
@@ -81,7 +78,7 @@ async function loadOverview(quiet = false) {
     if (!validOverview(data)) throw new Error('Invalid parking information');
     overview = data;
     serverOffset = Date.parse(data.server_time) - Date.now();
-    document.querySelector('#data-source span').textContent = 'Parking data';
+    document.querySelector('#data-source span').textContent = overview.source === 'local_demo' ? 'Local demo' : 'Parking data';
     notify('');
     success = true;
   } catch (error) {
@@ -97,7 +94,6 @@ async function loadOverview(quiet = false) {
   return success;
 }
 
-// A kiválasztott időszak akkor jó, ha most kezdődik vagy később, és ma véget ér.
 function timeRange(current = clock()) {
   const start = document.querySelector('#booking-start').value;
   const end = document.querySelector('#booking-midnight').checked ? '24:00' : document.querySelector('#booking-end').value;
@@ -106,7 +102,6 @@ function timeRange(current = clock()) {
 }
 
 function freeUntil(space, start, currentTime = clock().time) {
-  // A foglalás legkésőbb a következő foglalás kezdetéig tarthat.
   if (!space || !start || (space.occupied && start === currentTime)) return null;
   let latestEnd = '24:00';
   for (const interval of space.intervals) {
@@ -126,7 +121,6 @@ function spaceAvailable(space, range, currentTime) {
 }
 
 function renderBooking(adjustEnd = true) {
-  // Ez a rész csak a mezőket és a kiválasztott parkolóhelyet kezeli.
   const select = document.querySelector('#booking-space');
   const start = document.querySelector('#booking-start');
   const end = document.querySelector('#booking-end');
@@ -196,7 +190,6 @@ function bookingHelp(range, limit, currentTime) {
 }
 
 function renderBookingSummary(chosen, range, available) {
-  // Külön rész mutatja az időt, a díjat és azt, hogy elég-e az egyenleg.
   document.querySelector('#booking-label').textContent = chosen ? chosen.label : '—';
   const badge = document.querySelector('#booking-availability');
   badge.className = 'status-badge ' + (available ? 'available' : 'occupied');
@@ -221,7 +214,6 @@ function renderBookingSummary(chosen, range, available) {
 }
 
 function renderSchedule(chosen) {
-  // A kiválasztott hely már lefoglalt idősávjai.
   const schedule = document.querySelector('#space-schedule');
   schedule.replaceChildren();
   if (!chosen || !chosen.intervals.length) return;
@@ -254,7 +246,6 @@ function timer(value, kind, className = '') {
   return span;
 }
 
-// Külön jeleníti meg a folyamatban lévő, jövőbeli és lezárt parkolást.
 function renderActive() {
   const current = document.querySelector('#current-parking');
   const reservations = document.querySelector('#user-reservations');
@@ -321,7 +312,6 @@ function renderActive() {
   updateTimers();
 }
 
-// A futó parkolás időmérője az aktuális időből számol.
 function updateTimers() {
   const now = Date.now() + serverOffset;
   document.querySelectorAll('[data-timer-at]').forEach(element => {
@@ -343,7 +333,6 @@ function updatePage() {
   else renderActive();
 }
 
-// A módosítások mellé az űrlap ellenőrző kódját is elküldjük.
 async function post(url, values) {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
@@ -361,7 +350,6 @@ async function post(url, values) {
   } finally { clearTimeout(timeout); }
 }
 
-// A végső idő- és fizetési ellenőrzést a szerver végzi.
 async function createBooking(event) {
   event.preventDefault();
   if (saving || loading || !overview) return;
@@ -381,7 +369,6 @@ async function createBooking(event) {
   }
 }
 
-// A mentés után újra lekérjük a foglalásokat és az egyenleget.
 async function changeBooking(booking, action) {
   if (saving || loading) return;
   saving = true; updatePage(); notify('Saving your parking information…');
@@ -436,4 +423,3 @@ setInterval(() => {
   if (userPage === 'active' && !document.hidden && !saving && !loading) loadOverview(true);
 }, 20000);
 loadOverview();
-

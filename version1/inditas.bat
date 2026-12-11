@@ -1,10 +1,9 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-rem A weboldal a helyi 5000-es porton indul.
+set "PARKING_LOCAL_DEMO=1"
 set "parking_url=http://127.0.0.1:5000"
 
-rem Elso inditaskor helyi Python-kornyezetet keszitunk.
 if exist ".venv\Scripts\python.exe" goto check_flask
 
 where py >nul 2>nul
@@ -18,8 +17,14 @@ python -m venv .venv
 if errorlevel 1 goto failed
 
 :check_flask
-".venv\Scripts\python.exe" -c "import flask, supabase, dotenv" >nul 2>nul
+".venv\Scripts\python.exe" -c "import flask, supabase, dotenv, tzdata" >nul 2>nul
 if not errorlevel 1 goto run
+".venv\Scripts\python.exe" -m pip --version >nul 2>nul
+if errorlevel 1 (
+    echo Python-csomagkezelo helyreallitasa...
+    ".venv\Scripts\python.exe" -m ensurepip --upgrade
+    if errorlevel 1 goto failed
+)
 ".venv\Scripts\python.exe" -m pip install -r requirements.txt
 if errorlevel 1 goto failed
 
@@ -32,9 +37,8 @@ echo.
 start /b "" ".venv\Scripts\python.exe" app.py
 set /a parking_wait_count=0
 
-rem Akkor nyitjuk meg a bongeszot, amikor a szerver mar valaszol.
 :wait_server
-timeout /t 1 /nobreak >nul
+".venv\Scripts\python.exe" -c "import time; time.sleep(1)"
 curl -s "%parking_url%" >nul 2>nul
 if not errorlevel 1 goto open_browser
 set /a parking_wait_count+=1

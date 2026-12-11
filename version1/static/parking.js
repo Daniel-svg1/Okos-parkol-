@@ -1,4 +1,3 @@
-// A térkép gombjai és a kiválasztott hely ehhez az oldalhoz tartoznak.
 const bookingButton = document.querySelector('#open-booking');
 const dialog = document.querySelector('#working-dialog');
 const lot = document.querySelector('#parking-lot');
@@ -15,7 +14,6 @@ const isAdmin = document.body.dataset.admin === 'true';
 const parkingUrl = document.body.dataset.parkingUrl;
 const showSchedule = isAdmin || document.body.hasAttribute('data-parking-schedule');
 
-// A parkoló autó és az aktív foglalás is foglalt helynek számít.
 function spaceStatus(space) {
   return space.occupied || space.reserved ? 'occupied' : 'available';
 }
@@ -62,7 +60,6 @@ function lineIcon(path) {
   return svg;
 }
 
-// Kijelöli a helyet és frissíti a jobb oldali adatlapot.
 function selectSpace(id) {
   const space = spaces.find(item => item.id === id);
   selectedId = space ? space.id : null;
@@ -94,7 +91,6 @@ function reservationTime(value, day, overflow) {
   return time.date === day ? time.time : overflow;
 }
 
-// A jövőbeli idősávok egérrel, billentyűzettel és koppintással is megnyithatók.
 function reservationDropdown(space, upcoming, day) {
   const details = element('details', 'space-reservations');
   const summary = element('summary', '', 'Reserved');
@@ -130,7 +126,6 @@ function reservationDropdown(space, upcoming, day) {
   return details;
 }
 
-// Kirajzolja a helyeket térképsorokba, majd frissíti a két számlálót.
 function renderSpaces(rows, day, now) {
   const previousId = selectedId;
   spaces = rows;
@@ -183,7 +178,6 @@ function renderSpaces(rows, day, now) {
   selectSpace(selected ? selected.id : null);
 }
 
-// Csak ellenőrzött térképadatot jelenítünk meg.
 function validPayload(payload) {
   const fetchedAt = payload?.fetched_at ?? payload?.server_time;
   if (!payload || !Array.isArray(payload.spaces) || !['local_demo', 'supabase'].includes(payload.source)
@@ -219,7 +213,6 @@ function mapInUse() {
     || document.body.matches('.is-saving, .is-dragging');
 }
 
-// A Flask útvonaláról jönnek a helyek. Hálózati hiba esetén üzenetet mutatunk.
 async function loadSpaces(quiet = false) {
   if (loading) return false;
   let success = false;
@@ -291,7 +284,6 @@ if (bookingButton) bookingButton.addEventListener('click', () => {
   if (selectedId !== null) window.location.href = `/booking?space=${selectedId}`;
 });
 loadSpaces();
-// A térkép időnként frissül. A lenyíló használata közben várunk.
 if (showSchedule) setInterval(() => {
   if (!document.hidden && spaces.length && !mapInUse()) loadSpaces(true);
 }, 30000);

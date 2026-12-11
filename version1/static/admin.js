@@ -1,4 +1,3 @@
-// A térkép adminműveletei a jobb oldali gombokhoz kapcsolódnak.
 const occupyButton = document.querySelector('#admin-occupy');
 const reserveButton = document.querySelector('#admin-reserve');
 const freeButton = document.querySelector('#admin-free');
@@ -25,7 +24,6 @@ function reservationRangeValid() {
     && startInput.value >= clock.time && end > startInput.value && end <= '24:00';
 }
 
-// Az admin és a foglalási oldal közös segéddel állítja be az éjfélt.
 function syncTimeInputs(disabled) {
   const clock = parkingClock();
   if (scheduleDate && inputDate !== scheduleDate) {
@@ -45,7 +43,6 @@ function syncTimeInputs(disabled) {
   document.querySelector('#midnight-value').hidden = !midnightInput.checked;
 }
 
-// A kiválasztott helyhez tartozó aktív és jövőbeli foglalások.
 function renderReservations(selected, disabled) {
   const list = document.querySelector('#reservation-list');
   list.replaceChildren();
@@ -73,7 +70,6 @@ function adminSelection() {
   return spaces.find(space => space.id === selectedId);
 }
 
-// A gombok elérhetőségét a hely és az éppen futó művelet határozza meg.
 function syncAdminControls() {
   const selected = adminSelection();
   const disabled = adminBusy || loading || !selected || !scheduleDate;
@@ -103,7 +99,6 @@ function actionMessage(text, error = false) {
   adminMessage.classList.toggle('is-error', error);
 }
 
-// Mentés után a térképet frissítjük. Hiba esetén üzenetet mutatunk.
 async function saveAdminAction(action, id, sourceId = null, bookingId = null) {
   if (adminBusy || loading || !Number.isInteger(id)) return;
   if (action === 'reserve' && !reservationRangeValid()) {
@@ -164,7 +159,6 @@ carSource.addEventListener('keydown', event => {
   }
 });
 
-// Itt indul az új autó ráhúzása a térképre.
 carSource.addEventListener('dragstart', event => {
   if (!carSource.draggable) { event.preventDefault(); return; }
   draggedCar = { kind: 'new' };
@@ -196,7 +190,6 @@ lot.addEventListener('dragleave', event => {
   if (button && !button.contains(event.relatedTarget)) button.classList.remove('drop-target');
 });
 
-// Attól függően adunk hozzá vagy mozgatunk autót, hogy honnan húzták.
 lot.addEventListener('drop', event => {
   event.preventDefault();
   const button = event.target.closest('[data-id]');
@@ -213,7 +206,6 @@ carExit.addEventListener('dragover', event => {
   carExit.classList.add('drop-target');
 });
 carExit.addEventListener('dragleave', () => carExit.classList.remove('drop-target'));
-// Az autó az eltávolító területre húzva kikerül a helyéről.
 carExit.addEventListener('drop', event => {
   event.preventDefault();
   const car = draggedCar;

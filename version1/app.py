@@ -16,8 +16,8 @@ from supabase_auth.errors import AuthApiError, AuthError, AuthRetryableError
 from parking_data import preview_spaces, read_parking_map
 from admin_parking import admin
 from bookings import create_booking_blueprint
+from demo_accounts import DEMO_NAMES, demo_enabled, demo_user
 
-# A beállításokat a saját mappánkból töltjük be.
 load_dotenv(Path(__file__).with_name(".env"))
 load_dotenv(Path(__file__).with_name(".env.example"))
 
@@ -27,12 +27,15 @@ app.config.update(
     SUPABASE_URL=os.getenv("SUPABASE_URL", ""),
     SUPABASE_PUBLISHABLE_KEY=os.getenv("SUPABASE_PUBLISHABLE_KEY", ""),
     AUTH_REDIRECT_URL=os.getenv("AUTH_REDIRECT_URL", "http://127.0.0.1:5000/auth/confirmed"),
+    SESSION_COOKIE_NAME="smart_parking_bemutato",
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=os.getenv("COOKIE_SECURE", "false").lower() == "true",
     PERMANENT_SESSION_LIFETIME=timedelta(hours=8),
     MAX_CONTENT_LENGTH=16 * 1024,
     PARKING_PREVIEW_DATABASE=Path(app.instance_path) / "parking_preview.sqlite3",
+    DEMO_DATABASE=Path(app.instance_path) / "demo_accounts.sqlite3",
+    LOCAL_DEMO=os.getenv("PARKING_LOCAL_DEMO") == "1",
     PARKING_ADMIN_SECRET=os.getenv("PARKING_ADMIN_SECRET", ""),
     ADMIN_CODE=os.getenv("ADMIN_CODE", "1234"),
 )
@@ -40,7 +43,6 @@ app.config.update(
 app.register_blueprint(admin)
 
 
-# Minden kérés a projekthez tartozó Supabase-klienst kap.
 def supabase_client():
     if not app.config["SUPABASE_URL"] or not app.config["SUPABASE_PUBLISHABLE_KEY"]:
         raise RuntimeError("Missing Supabase configuration")
@@ -53,7 +55,6 @@ def supabase_client():
     )
 
 
-# A belépés után eltároljuk a munkamenethez szükséges adatokat.
 def save_login(auth_session):
     session.clear()
     session.permanent = True
@@ -61,7 +62,6 @@ def save_login(auth_session):
     session["refresh_token"] = auth_session.refresh_token
 
 
-# Lejárt belépéskor megpróbáljuk megújítani a munkamenetet.
 def verified_user(client):
     try:
         user = client.auth.get_user(session["access_token"]).user
@@ -88,10 +88,9 @@ app.register_blueprint(create_booking_blueprint(lambda: supabase_client(), verif
 def csrf_context():
     if "csrf_token" not in session:
         session["csrf_token"] = secrets.token_urlsafe(32)
-    return {"csrf_token": session["csrf_token"]}
+    return {"csrf_token": session["csrf_token"], "demo_enabled": demo_enabled(), "demo_name": demo_user()}
 
 
-# Írás előtt ellenőrizzük, hogy a kérés a saját űrlapunkról jött.
 @app.before_request
 def check_csrf():
     if request.method == "POST":
@@ -130,7 +129,6 @@ def valid_email(email):
 
 
 def auth_form_error(email, name, password, is_register):
-    # A hibás mezőket még a Supabase-hívás előtt jelezzük.
     if not valid_email(email):
         return "Enter a valid email address."
     if is_register and not 1 <= len(name) <= 100:
@@ -143,13 +141,21 @@ def auth_form_error(email, name, password, is_register):
 
 
 def auth_page(is_register=False):
-    # GET megnyitja az űrlapot, POST feldolgozza a megadott adatokat.
     if request.method != "POST":
         return render_template("index.html", is_register=is_register, error=None, email="", name=""), 200
 
     email = request.form.get("email", "").strip().lower()
     name = request.form.get("name", "").strip()
     password = request.form.get("password", "")
+    if not is_register and demo_enabled() and email in DEMO_NAMES:
+        if password != "123":
+            return render_template("index.html", is_register=False, email=email,
+                                   error="Incorrect demo password."), 401
+        session.clear()
+        session.permanent = True
+        session["demo_user"] = email
+        return redirect(url_for("inside"))
+
     error = auth_form_error(email, name, password, is_register)
     status = 400
 
@@ -214,9 +220,10 @@ def confirmed():
     return render_template("confirmed.html")
 
 
-# A valódi térképhez érvényes bejelentkezés szükséges.
 @app.get("/inside")
 def inside():
+    if demo_user():
+        return render_template("inside.html")
     if not session.get("access_token") or not session.get("refresh_token"):
         return redirect(url_for("index"))
     try:
@@ -231,7 +238,6 @@ def inside():
     return render_template("inside.html")
 
 
-# Az előnézet bejelentkezés nélkül megnyitható.
 @app.get("/preview")
 def parking_preview():
     return render_template("inside.html", preview_mode=True)
@@ -244,6 +250,8 @@ def parking_response(spaces, source):
 
 @app.get("/api/parking-spaces")
 def parking_spaces_api():
+    if demo_user():
+        return redirect(url_for("bookings.overview", view="map"))
     if not session.get("access_token") or not session.get("refresh_token"):
         return jsonify(error="Please sign in to load parking spaces.", code="auth_required"), 401
     try:
@@ -273,7 +281,6 @@ def parking_spaces_preview_api():
         return jsonify(error="Demo parking data could not be loaded. Please try again.", code="unavailable"), 503
 
 
-# Kilépéskor töröljük a böngésző munkamenetét.
 @app.post("/logout")
 def logout():
     try:
@@ -288,5 +295,4 @@ def logout():
 
 
 if __name__ == "__main__":
-    # A Flask a helyi 5000-es porton fogadja a böngésző kéréseit.
     app.run(host="127.0.0.1", port=5000, debug=False)

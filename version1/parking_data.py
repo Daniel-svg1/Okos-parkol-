@@ -9,7 +9,6 @@ PARKING_COLUMNS = "id,label,occupied,hourly_rate,map_x,map_y"
 
 
 def timestamp(value):
-    # Közös ellenőrzés: az időponthoz időzóna is kell.
     if not isinstance(value, str):
         raise ValueError("Invalid time")
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -19,7 +18,6 @@ def timestamp(value):
 
 
 def normalize_spaces(rows):
-    # Az adatbázisból érkező helyeket ellenőrzi és térképsorrendbe rendezi.
     if not isinstance(rows, list):
         raise ValueError("Invalid parking data")
     spaces = []
@@ -51,7 +49,6 @@ def normalize_spaces(rows):
 
 
 def normalize_parking_map(rows):
-    # A foglalási és az adminoldal ugyanazt a térképadatot használja.
     spaces = normalize_spaces(rows)
     rows_by_id = {row["id"]: row for row in rows}
     for space in spaces:
@@ -67,14 +64,12 @@ def normalize_parking_map(rows):
 
 
 def read_parking_map(client, admin_secret=None):
-    # A jogosultságnak megfelelő adatbázis-függvényt kérdezi le.
     name = "smart_parking_admin_map" if admin_secret else "smart_parking_map"
     params = {"p_server_key": admin_secret} if admin_secret else {}
     return normalize_parking_map(client.rpc(name, params).execute().data)
 
 
 def preview_spaces(database_path):
-    # A belépés nélküli előnézet saját SQLite-adatokat használ.
     path = Path(database_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with closing(sqlite3.connect(path)) as connection:

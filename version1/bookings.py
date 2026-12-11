@@ -1,6 +1,7 @@
 import math
 import re
 from decimal import Decimal, InvalidOperation
+from functools import partial
 from datetime import date
 from uuid import UUID
 
@@ -10,9 +11,9 @@ from postgrest.exceptions import APIError
 from supabase_auth.errors import AuthError, AuthRetryableError
 
 from parking_data import normalize_parking_map, timestamp
+from demo_accounts import demo_user, demo_rpc
 
 
-# Pénzösszeghez pontos tizedestípust használunk.
 def money_value(value):
     if isinstance(value, bool):
         raise ValueError("Invalid amount")
@@ -24,7 +25,6 @@ def money_value(value):
     return format(amount, ".2f")
 
 
-# A pénztárca csak a megjelenítéshez szükséges mezőket adja vissza.
 def wallet_overview(data):
     balance = money_value(data["balance"])
     transactions = []
@@ -44,13 +44,13 @@ def wallet_overview(data):
     return {"balance": balance, "transactions": transactions}
 
 
-# Egy helyhez csoportosítjuk az összes hozzá tartozó idősávot.
 def booking_overview(data, map_only=False):
     spaces = normalize_parking_map(data["spaces"])
     date.fromisoformat(data["schedule_date"])
     timestamp(data["server_time"])
     if data["timezone"] != "Europe/Bucharest":
         raise ValueError("Invalid timezone")
+    source = data.get("source", "supabase")
     by_id = {space["id"]: space for space in spaces}
     for space in spaces:
         space["intervals"] = []
@@ -61,10 +61,9 @@ def booking_overview(data, map_only=False):
         by_id[interval["parking_space_id"]]["intervals"].append({
             "start_time": interval["start_time"], "end_time": interval["end_time"],
         })
-    # A térképnek csak a helyek és az idősávok kellenek.
     if map_only:
         return {"spaces": spaces, "schedule_date": data["schedule_date"],
-                "fetched_at": data["server_time"], "source": "supabase"}
+                "fetched_at": data["server_time"], "source": source}
     bookings = []
     for row in data["bookings"]:
         UUID(row["id"])
@@ -85,13 +84,12 @@ def booking_overview(data, map_only=False):
             "actual_end": row.get("actual_end"), "status": row["status"],
             "hourly_rate": rate, "estimated_total": estimate})
     return {"spaces": spaces, "bookings": bookings, "schedule_date": data["schedule_date"],
-            "server_time": data["server_time"], "timezone": data["timezone"], "source": "supabase"}
+            "server_time": data["server_time"], "timezone": data["timezone"], "source": source}
 
 
 def create_booking_blueprint(client_factory, verify_user):
     pages = Blueprint("bookings", __name__)
 
-    # A lekérdezés a bejelentkezett felhasználó nevében fut.
     def authenticated_client():
         if not session.get("access_token") or not session.get("refresh_token"):
             raise AuthError("Sign in required", None)
@@ -100,7 +98,13 @@ def create_booking_blueprint(client_factory, verify_user):
         client.postgrest.auth(session["access_token"])
         return client
 
-    # Az adatbázishibákból rövid, olvasható üzenetet készítünk.
+    def request_rpc():
+        name = demo_user()
+        if name:
+            return partial(demo_rpc, name)
+        client = authenticated_client()
+        return lambda function, params: client.rpc(function, params).execute().data
+
     def error_response(error):
         if isinstance(error, AuthError) and not isinstance(error, AuthRetryableError):
             session.clear()
@@ -123,7 +127,8 @@ def create_booking_blueprint(client_factory, verify_user):
 
     def user_page(page):
         try:
-            authenticated_client()
+            if not demo_user():
+                authenticated_client()
         except (AuthRetryableError, httpx.HTTPError, RuntimeError):
             return render_template("unavailable.html"), 503
         except AuthError:
@@ -142,11 +147,10 @@ def create_booking_blueprint(client_factory, verify_user):
     def active_page():
         return user_page("active")
 
-    # A térkép és a foglalási űrlap ugyanazt a napi listát kapja.
     @pages.get("/api/bookings")
     def overview():
         try:
-            data = authenticated_client().rpc("smart_parking_user_schedule", {}).execute().data
+            data = request_rpc()("smart_parking_user_schedule", {})
             return jsonify(**booking_overview(data, map_only=request.args.get("view") == "map"))
         except (AuthError, APIError, httpx.HTTPError, RuntimeError, ValueError, TypeError, KeyError) as error:
             return error_response(error)
@@ -154,16 +158,15 @@ def create_booking_blueprint(client_factory, verify_user):
     @pages.get("/api/wallet")
     def wallet():
         try:
-            data = authenticated_client().rpc("smart_parking_wallet_overview", {}).execute().data
+            data = request_rpc()("smart_parking_wallet_overview", {})
             return jsonify(**wallet_overview(data))
         except (AuthError, APIError, httpx.HTTPError, RuntimeError, ValueError, TypeError, KeyError, InvalidOperation) as error:
             return error_response(error)
 
-    # A feltöltés összegét és kérésazonosítóját a szerver is ellenőrzi.
     @pages.post("/api/wallet/top-up")
     def top_up():
         try:
-            client = authenticated_client()
+            rpc = request_rpc()
         except (AuthError, httpx.HTTPError, RuntimeError) as error:
             return error_response(error)
         try:
@@ -177,20 +180,19 @@ def create_booking_blueprint(client_factory, verify_user):
         except (KeyError, ValueError, TypeError, InvalidOperation):
             return jsonify(error="Enter an amount from 0.01 to 1,000,000 lei, with up to two decimal places."), 400
         try:
-            result = client.rpc("smart_parking_wallet_top_up", {
+            result = rpc("smart_parking_wallet_top_up", {
                 "p_amount": format(amount, ".2f"), "p_request_id": identifier,
-            }).execute().data
+            })
             return jsonify(ok=True, balance=money_value(result["balance"]))
         except (AuthError, APIError, httpx.HTTPError, RuntimeError, ValueError, TypeError, KeyError, InvalidOperation) as error:
             if isinstance(error, APIError) and error.code == "PT400":
                 return jsonify(error="This money addition could not be processed. Refresh your balance and try again."), 400
             return error_response(error)
 
-    # Az adatbázis együtt ellenőrzi a foglalást és a fizetést.
     @pages.post("/api/bookings")
     def reserve():
         try:
-            client = authenticated_client()
+            rpc = request_rpc()
         except (AuthError, httpx.HTTPError, RuntimeError) as error:
             return error_response(error)
         try:
@@ -205,24 +207,23 @@ def create_booking_blueprint(client_factory, verify_user):
         except (KeyError, ValueError, TypeError):
             return jsonify(error="Choose a parking space and a valid time interval."), 400
         try:
-            result = client.rpc("smart_parking_user_action", {
+            result = rpc("smart_parking_user_action", {
                 "p_action": "reserve", "p_space_id": space_id,
                 "p_day": day, "p_start": start, "p_end": end,
-            }).execute().data
+            })
             identifier = str(UUID(result["booking_id"]))
             return jsonify(ok=True, booking_id=identifier), 201
         except (AuthError, APIError, httpx.HTTPError, RuntimeError, ValueError, TypeError, KeyError) as error:
             return error_response(error)
 
-    # Ezen az útvonalon lehet parkolást indítani, befejezni vagy lemondani.
     @pages.post("/api/bookings/<uuid:booking_id>/<action>")
     def change_booking(booking_id, action):
         if action not in {"start", "finish", "cancel"}:
             return jsonify(error="Choose a valid parking action."), 400
         try:
-            authenticated_client().rpc("smart_parking_user_action", {
+            request_rpc()("smart_parking_user_action", {
                 "p_action": action, "p_booking_id": str(booking_id),
-            }).execute()
+            })
             return jsonify(ok=True)
         except (AuthError, APIError, httpx.HTTPError, RuntimeError) as error:
             if action == "cancel" and isinstance(error, APIError) and error.code == "PT409":

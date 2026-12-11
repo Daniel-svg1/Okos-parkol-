@@ -1,4 +1,3 @@
-// A térkép, a foglalás és az adminoldal közös órája.
 const parkingTimeZone = 'Europe/Bucharest';
 const parkingClockFormat = new Intl.DateTimeFormat('en-GB', {
   timeZone: parkingTimeZone, year: 'numeric', month: '2-digit', day: '2-digit',
@@ -17,7 +16,6 @@ function dayLabel(value) {
   return parkingDayFormat.format(new Date(value));
 }
 
-// Az időpontokból perceket számolunk a végidőhöz és az árhoz.
 function minutes(value) {
   const [hours, mins] = value.split(':').map(Number);
   return hours * 60 + mins;
@@ -30,7 +28,6 @@ function timeFromMinutes(value) {
 }
 
 function setBookingEnd(input, midnight, value) {
-  // A böngésző időmezője 23:59-ig tart, ezért éjfélhez jelölőnégyzetet használunk.
   midnight.checked = value === '24:00';
   input.value = midnight.checked ? '23:59' : value;
 }

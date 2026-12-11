@@ -14,5 +14,10 @@ A térképen láthatók az aznapi idősávok. Foglaláskor a díj a felhasznál�
 
 A `version1/inditas.bat` elindítja a szervert és megnyitja a weboldalt a helyi 5000-es porton. Első indításkor telepített Python 3.11 vagy újabb és internetkapcsolat szükséges. A belépési oldalon külön link nyitja meg a térképelőnézetet.
 
+## Bemutatófiókok
 
+Az `inditas.bat` indítása után a belépőoldalon a `fel 1`, `fel 2`, `tanar1` vagy `tanar 2` névvel lehet belépni. Mind a négy fiók helyi bemutatókódja `123`. A bemutatóegyenlegeket és foglalásokat az alkalmazás az adott gépen tárolja.
 
+## Adatbázis
+
+A [rövidített SQL](supabase/bootstrap) három fájlja üres Supabase-adatbázishoz való, a fájlnevek sorrendjében. A meglévő adatbázisok migrációs előzményei a `supabase/migrations` mappában vannak.

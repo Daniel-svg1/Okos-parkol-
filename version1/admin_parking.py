@@ -19,7 +19,6 @@ failed_attempts = defaultdict(deque)
 attempt_lock = Lock()
 
 
-# Az adminművelethez szükséges kulcs a szerveren marad.
 def admin_client():
     settings = current_app.config
     if not all(settings.get(name) for name in ("SUPABASE_URL", "SUPABASE_PUBLISHABLE_KEY", "PARKING_ADMIN_SECRET")):
@@ -28,14 +27,12 @@ def admin_client():
                          options=ClientOptions(auto_refresh_token=False, persist_session=False))
 
 
-# Ellenőrizzük, hogy érvényes-e még az adminbelépés.
 def admin_signed_in():
     expiry = session.get("admin_expires_at")
     return isinstance(expiry, (int, float)) and expiry > time.time()
 
 
 def read_admin_schedule(client):
-    # Lekéri a mai foglalásokat és hozzárendeli őket a parkolóhelyekhez.
     data = client.rpc("smart_parking_admin_schedule", {
         "p_server_key": current_app.config["PARKING_ADMIN_SECRET"],
     }).execute().data
@@ -60,7 +57,6 @@ def read_admin_schedule(client):
             "server_time": data["server_time"], "timezone": data["timezone"]}
 
 
-# Az admin a művelethez tartozó rövid hibaüzenetet kapja.
 def admin_error(error):
     if isinstance(error, APIError):
         if error.code == "PT400":
@@ -76,7 +72,6 @@ def admin_error(error):
     return jsonify(error="The database could not be reached. Refresh to check the latest state.", code="unavailable"), 503
 
 
-# Az adminbelépés pár túl gyors próbálkozás után várakoztat.
 @admin.route("/admin", methods=["GET", "POST"])
 def dashboard():
     if request.method == "POST":
@@ -109,7 +104,6 @@ def sign_out():
     return redirect(url_for("admin.dashboard"))
 
 
-# Az admin térképe a mai idősávokat is lekéri.
 @admin.get("/api/admin/parking-spaces")
 def spaces_api():
     if not admin_signed_in():
@@ -122,7 +116,6 @@ def spaces_api():
         return admin_error(error)
 
 
-# Ellenőrzés után továbbítjuk a kiválasztott adminműveletet.
 @admin.post("/api/admin/parking-spaces/<int:space_id>")
 def update_space(space_id):
     if not admin_signed_in():
